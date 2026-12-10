@@ -26,7 +26,7 @@ git rev-parse "$TAG" >/dev/null 2>&1 && { echo "Tag $TAG already exists — bump
 ZIP="build/Kofein-$VERSION.zip"
 rm -f "$ZIP"
 
-if codesign -dv build/Kofein.app 2>&1 | grep -q "Authority=Developer ID Application"; then
+if codesign -dv --verbose=2 build/Kofein.app 2>&1 | grep -q "Authority=Developer ID Application"; then
   if [[ "$NOTARIZE" == "1" ]]; then
     echo "Notarizing…"
     ditto -c -k --keepParent build/Kofein.app "$ZIP"
