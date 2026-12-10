@@ -58,3 +58,21 @@
 "update.error.noAsset" = "The latest release has no .zip download.";
 "update.error.notWritable" = "Can't write to %@. Move Kofein to a folder you can write to (e.g. /Applications as an admin user).";
 "update.error.install" = "The update could not be installed: %@";
+
+"lid.mismatch.title" = "Closed-lid mode state changed";
+"lid.mismatch.notOn" = "macOS reports that sleep is still enabled — closed-lid mode is NOT active.";
+"lid.mismatch.notOff" = "macOS reports that sleep is still disabled — closed-lid mode is still active.";
+"menu.lid.max" = "Turn off closed-lid mode after";
+"menu.lid.max.none" = "No time limit";
+"menu.lid.max.hours" = "%d hours";
+"menu.lid.guards" = "Auto-off: battery < %d %%, overheating, Low Power Mode";
+"guard.title" = "Closed-lid mode turned off";
+"guard.battery" = "Battery is at %d %%.";
+"guard.thermal" = "Your Mac is getting too hot.";
+"guard.lowPower" = "Low Power Mode is on while running on battery.";
+"guard.maxTime" = "It has been on for more than %d hours.";
+"recover.title" = "Sleep is disabled on this Mac";
+"recover.text.ours" = "Kofein left closed-lid mode on (pmset disablesleep) — probably after a crash or force quit. Your Mac won't sleep, not even with the lid closed or on battery.";
+"recover.text.foreign" = "Sleep is disabled on this Mac (pmset disablesleep), but not by Kofein. Your Mac won't sleep, not even with the lid closed or on battery.";
+"recover.turnOff" = "Turn Sleep Back On";
+"recover.keep" = "Keep It Off";

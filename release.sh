@@ -41,9 +41,12 @@ fi
 
 ditto -c -k --keepParent build/Kofein.app "$ZIP"
 shasum -a 256 "$ZIP"
+# Ed25519 update signature (key in the login keychain, see Tools/sign_update.swift)
+swift Tools/sign_update.swift "$ZIP"
+swift Tools/sign_update.swift --verify "$ZIP"
 
 git add BUILD_NUMBER && git commit -qm "Release $TAG (build $(cat BUILD_NUMBER))"
 git tag -a "$TAG" -m "Kofein $VERSION"
 git push origin HEAD --follow-tags
-gh release create "$TAG" "$ZIP" --title "Kofein $VERSION" --notes "$NOTES"
+gh release create "$TAG" "$ZIP" "$ZIP.sig" --title "Kofein $VERSION" --notes "$NOTES"
 echo "Released $TAG"

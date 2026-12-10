@@ -3,6 +3,8 @@
 // Build: ./build.sh   (produces build/Kofein.app)
 
 import AppKit
+import CryptoKit
+import IOKit.ps
 import IOKit.pwr_mgt
 import Security
 import ServiceManagement
@@ -98,13 +100,36 @@ struct GHRelease: Decodable {
 
 enum UpdateError: LocalizedError {
     case invalidBundle, teamMismatch, command(String, Int32), notWritable(String)
+    case missingSignature, badSignature, notNewer(String), gatekeeper
     var errorDescription: String? {
         switch self {
         case .invalidBundle: return "The downloaded archive does not contain a valid Kofein.app."
         case .teamMismatch: return "The update is not signed by the same Developer ID team — refusing to install."
         case .command(let c, let s): return "\(c) failed (exit \(s))."
         case .notWritable(let p): return L("update.error.notWritable", p)
+        case .missingSignature: return "The release has no Ed25519 signature (.sig) — refusing to install."
+        case .badSignature: return "The update's Ed25519 signature is invalid — refusing to install."
+        case .notNewer(let v): return "The downloaded build (\(v)) is not newer than the installed one — refusing to install."
+        case .gatekeeper: return "Gatekeeper rejected the update (not notarized) — refusing to install."
         }
+    }
+}
+
+/// Ed25519 update signatures. The public key ships inside the app (Resources/update_public_key.txt);
+/// the private key lives only in the maintainer's keychain (see Tools/sign_update.swift).
+enum UpdateSignature {
+    static var publicKey: Curve25519.Signing.PublicKey? {
+        guard let url = Bundle.main.url(forResource: "update_public_key", withExtension: "txt"),
+              let b64 = try? String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+              let raw = Data(base64Encoded: b64) else { return nil }
+        return try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
+    }
+
+    static func verify(file: URL, signatureB64: String) -> Bool {
+        guard let key = publicKey,
+              let sig = Data(base64Encoded: signatureB64.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
+        return key.isValidSignature(sig, for: data)
     }
 }
 
@@ -185,6 +210,8 @@ final class Updater {
             if userInitiated { showAlert(L("update.error.title"), L("update.error.noAsset")) }
             return
         }
+        let sigAsset = rel.assets.first(where: { $0.name == asset.name + ".sig" })
+        let sigURL = sigAsset.flatMap { URL(string: $0.browser_download_url) }
 
         var text = L("update.available.text", currentVersion)
         if let notes = rel.body?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
@@ -198,36 +225,52 @@ final class Updater {
         a.addButton(withTitle: L("update.skip"))
         NSApp.activate(ignoringOtherApps: true)
         switch a.runModal() {
-        case .alertFirstButtonReturn: download(url)
+        case .alertFirstButtonReturn: download(url, signatureURL: sigURL)
         case .alertThirdButtonReturn: UserDefaults.standard.set(latest, forKey: "update.skipped")
         default: break
         }
     }
 
-    private func download(_ url: URL) {
+    private func download(_ url: URL, signatureURL: URL?) {
         let target = Bundle.main.bundlePath
         let parent = (target as NSString).deletingLastPathComponent
         guard FileManager.default.isWritableFile(atPath: parent) else {
             showAlert(L("update.error.title"), L("update.error.notWritable", parent))
             return
         }
-        URLSession.shared.downloadTask(with: url) { tmp, resp, err in
-            do {
-                if let err { throw err }
-                guard let tmp, (resp as? HTTPURLResponse)?.statusCode == 200 else {
-                    throw UpdateError.command("download", Int32((resp as? HTTPURLResponse)?.statusCode ?? 0))
-                }
-                let work = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("kofein-update-\(UUID().uuidString)")
-                try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-                let zip = work.appendingPathComponent("Kofein.zip")
-                try FileManager.default.moveItem(at: tmp, to: zip)   // must happen before this closure returns
-                try self.install(zip: zip, work: work, target: target)
-            } catch {
+        // Every release must carry an Ed25519 signature; without it we don't even download the archive.
+        guard let signatureURL else {
+            showAlert(L("update.error.title"), L("update.error.install", UpdateError.missingSignature.localizedDescription))
+            return
+        }
+        URLSession.shared.dataTask(with: signatureURL) { sigData, sigResp, _ in
+            guard (sigResp as? HTTPURLResponse)?.statusCode == 200, let sigData,
+                  let signature = String(data: sigData, encoding: .utf8) else {
                 DispatchQueue.main.async {
-                    showAlert(L("update.error.title"), L("update.error.install", error.localizedDescription))
+                    showAlert(L("update.error.title"), L("update.error.install", UpdateError.missingSignature.localizedDescription))
                 }
+                return
             }
+            URLSession.shared.downloadTask(with: url) { tmp, resp, err in
+                do {
+                    if let err { throw err }
+                    guard let tmp, (resp as? HTTPURLResponse)?.statusCode == 200 else {
+                        throw UpdateError.command("download", Int32((resp as? HTTPURLResponse)?.statusCode ?? 0))
+                    }
+                    // Private 0700 work dir (mkdtemp) so nobody can swap files between verify and install.
+                    var template = Array((NSTemporaryDirectory() + "kofein-update-XXXXXX").utf8CString)
+                    guard mkdtemp(&template) != nil else { throw UpdateError.command("mkdtemp", errno) }
+                    let work = URL(fileURLWithPath: String(cString: template), isDirectory: true)
+                    let zip = work.appendingPathComponent("Kofein.zip")
+                    try FileManager.default.moveItem(at: tmp, to: zip)   // must happen before this closure returns
+                    guard UpdateSignature.verify(file: zip, signatureB64: signature) else { throw UpdateError.badSignature }
+                    try self.install(zip: zip, work: work, target: target)
+                } catch {
+                    DispatchQueue.main.async {
+                        showAlert(L("update.error.title"), L("update.error.install", error.localizedDescription))
+                    }
+                }
+            }.resume()
         }.resume()
     }
 
@@ -257,22 +300,37 @@ final class Updater {
         try run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
         let newApp = work.appendingPathComponent("Kofein.app")
         guard FileManager.default.fileExists(atPath: newApp.path),
-              Bundle(url: newApp)?.bundleIdentifier == Bundle.main.bundleIdentifier else {
+              let newBundle = Bundle(url: newApp),
+              newBundle.bundleIdentifier == Bundle.main.bundleIdentifier else {
             throw UpdateError.invalidBundle
         }
+        // Anti-downgrade / replay: the downloaded bundle itself must be strictly newer.
+        let newVersion = newBundle.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        let newBuild = Int(newBundle.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
+        let myBuild = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
+        let newer = Self.isNewer(newVersion, than: currentVersion) || (newVersion == currentVersion && newBuild > myBuild)
+        guard newer else { throw UpdateError.notNewer("\(newVersion) (\(newBuild))") }
+
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path])
-        // If this build is Developer ID signed, the update must come from the same team.
+        // If this build is Developer ID signed, the update must come from the same team …
         if let myTeam = Self.teamID(of: Bundle.main.bundleURL) {
             guard Self.teamID(of: newApp) == myTeam else { throw UpdateError.teamMismatch }
+            // … and must pass Gatekeeper (notarized). We keep the quarantine attribute — no bypass.
+            do { try run("/usr/sbin/spctl", ["--assess", "--type", "execute", newApp.path]) }
+            catch { throw UpdateError.gatekeeper }
         }
-        try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
 
-        // Swap atomically-ish: keep the old bundle until the new one is fully copied, roll back on failure.
+        // Swap: keep the old bundle until the new one is fully copied, roll back on failure,
+        // and re-verify the code signature of what actually landed in place.
         let script = """
         while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
         T="$2"; N="$3"
         mv "$T" "$T.old" || exit 1
-        if /usr/bin/ditto "$N" "$T"; then rm -rf "$T.old"; else rm -rf "$T"; mv "$T.old" "$T"; fi
+        if /usr/bin/ditto "$N" "$T" && /usr/bin/codesign --verify --deep --strict "$T"; then
+          rm -rf "$T.old"
+        else
+          rm -rf "$T"; mv "$T.old" "$T"
+        fi
         /usr/bin/open "$T"
         rm -rf "$4"
         """
@@ -282,6 +340,88 @@ final class Updater {
                             String(ProcessInfo.processInfo.processIdentifier), target, newApp.path, work.path]
         try helper.run()
         DispatchQueue.main.async { NSApp.terminate(nil) }
+    }
+}
+
+// MARK: - Power state (IORegistry + IOPowerSources, no root, no pmset parsing)
+
+enum PowerState {
+    /// Reads a property of IOPMrootDomain (e.g. "SleepDisabled", "AppleClamshellState").
+    static func rootDomainBool(_ key: String) -> Bool? {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        guard let v = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() else { return nil }
+        return (v as? Bool) ?? (v as? NSNumber)?.boolValue
+    }
+
+    static var sleepDisabled: Bool { rootDomainBool("SleepDisabled") ?? false }
+    static var lidClosed: Bool { rootDomainBool("AppleClamshellState") ?? false }
+    /// False when an external display (or disablesleep) keeps the Mac running with the lid closed.
+    static var clamshellCausesSleep: Bool { rootDomainBool("AppleClamshellCausesSleep") ?? true }
+
+    /// (onBattery, percent) from IOPowerSources; percent is nil on desktops.
+    static var battery: (onBattery: Bool, percent: Int?) {
+        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return (false, nil) }
+        let providing = IOPSGetProvidingPowerSourceType(blob)?.takeUnretainedValue() as String?
+        let onBattery = providing == kIOPMBatteryPowerKey
+        for ps in list {
+            guard let d = IOPSGetPowerSourceDescription(blob, ps)?.takeUnretainedValue() as? [String: Any],
+                  (d[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType,
+                  let cur = d[kIOPSCurrentCapacityKey] as? Int, let max = d[kIOPSMaxCapacityKey] as? Int, max > 0
+            else { continue }
+            return (onBattery, cur * 100 / max)
+        }
+        return (onBattery, nil)
+    }
+}
+
+/// Fires `onChange` on power-source changes (plug/unplug, battery %) and thermal / Low Power Mode changes.
+final class PowerMonitor {
+    private var runLoopSource: CFRunLoopSource?
+    private var observers: [NSObjectProtocol] = []
+    var onChange: (() -> Void)?
+
+    func start() {
+        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        if let src = IOPSNotificationCreateRunLoopSource({ ctx in
+            guard let ctx else { return }
+            let me = Unmanaged<PowerMonitor>.fromOpaque(ctx).takeUnretainedValue()
+            DispatchQueue.main.async { me.onChange?() }
+        }, ctx)?.takeRetainedValue() {
+            runLoopSource = src
+            CFRunLoopAddSource(CFRunLoopGetMain(), src, .defaultMode)
+        }
+        let nc = NotificationCenter.default
+        for name in [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
+            observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.onChange?() })
+        }
+    }
+}
+
+/// Why closed-lid mode was switched off automatically (nil = it may stay on).
+enum LidGuard {
+    static let batteryFloor = 20   // %
+
+    static var maxHours: Int {   // 0 = no limit
+        get { UserDefaults.standard.object(forKey: "lid.maxHours") as? Int ?? 0 }
+        set { UserDefaults.standard.set(newValue, forKey: "lid.maxHours") }
+    }
+
+    static func tripReason(since: Date?) -> String? {
+        let b = PowerState.battery
+        if b.onBattery, let p = b.percent, p < batteryFloor { return L("guard.battery", p) }
+        switch ProcessInfo.processInfo.thermalState {
+        case .serious, .critical: return L("guard.thermal")
+        default: break
+        }
+        if b.onBattery, ProcessInfo.processInfo.isLowPowerModeEnabled { return L("guard.lowPower") }
+        if maxHours > 0, let since, Date().timeIntervalSince(since) > Double(maxHours) * 3600 {
+            return L("guard.maxTime", maxHours)
+        }
+        return nil
     }
 }
 
@@ -295,14 +435,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var ticker: Timer?
     private var flags = Flags.load()
     private var lidModeOn = false
+    private let powerMonitor = PowerMonitor()
+    private var guardTimer: Timer?
+
+    /// Marker: Kofein itself turned disablesleep on (and when). Survives crashes so we can recover.
+    private var lidOwnedSince: Date? {
+        get { UserDefaults.standard.object(forKey: "lid.ownedSince") as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: "lid.ownedSince") }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        lidModeOn = PowerState.sleepDisabled
         refreshIcon()
-        refreshLidStateAsync()
+
+        powerMonitor.onChange = { [weak self] in self?.powerChanged() }
+        powerMonitor.start()
+        guardTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.powerChanged() }
+
+        recoverStuckSleepDisabled()
 
         if UserDefaults.standard.bool(forKey: "autoStart") {
             start(.indefinite)
@@ -326,13 +480,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func start(seconds: Int?) {
         stop()
-        let reason = "Kofein" as CFString
         var created: [IOPMAssertionID] = []
         for type in flags.assertionTypes {
+            // Timed sessions use the kernel-side timeout, so the assertion is released even if our
+            // own timer never fires (sleep/wake glitch, hung main thread …).
+            var props: [String: Any] = [
+                kIOPMAssertionTypeKey: type,
+                kIOPMAssertionLevelKey: kIOPMAssertionLevelOn,
+                kIOPMAssertionNameKey: "Kofein",
+            ]
+            if let s = seconds {
+                props[kIOPMAssertionTimeoutKey] = s
+                props[kIOPMAssertionTimeoutActionKey] = kIOPMAssertionTimeoutActionRelease
+            }
             var id = IOPMAssertionID(0)
-            let rc = IOPMAssertionCreateWithName(type as CFString,
-                                                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                 reason, &id)
+            let rc = IOPMAssertionCreateWithProperties(props as CFDictionary, &id)
             if rc == kIOReturnSuccess {
                 created.append(id)
             } else {
@@ -366,23 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: Closed-lid mode (pmset disablesleep)
-
-    /// Reads `pmset -g` (blocking) — call off the main thread.
-    static func readSleepDisabled() -> Bool {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        p.arguments = ["-g"]
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return false }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        let out = String(data: data, encoding: .utf8) ?? ""
-        return out.split(separator: "\n").contains {
-            $0.contains("SleepDisabled") && $0.trimmingCharacters(in: .whitespaces).hasSuffix("1")
-        }
-    }
+    // State is read from IOPMrootDomain (SleepDisabled, AppleClamshellState) — no `pmset -g` parsing.
 
     /// `sudo -n` never prompts for a password; it only succeeds with the NOPASSWD rule
     /// installed by install-sudoers.sh (scoped to exactly this command).
@@ -397,39 +543,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return p.terminationStatus == 0
     }
 
-    private func refreshLidStateAsync() {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let on = Self.readSleepDisabled()
-            DispatchQueue.main.async {
-                guard let self, self.lidModeOn != on else { return }
-                self.lidModeOn = on
-                self.refreshIcon()
-            }
+    /// Re-reads the real state and warns if it disagrees with what we think (Amphetamine-style silent drops).
+    private func verifyLidState(expected: Bool? = nil) {
+        let real = PowerState.sleepDisabled
+        if let expected, real != expected {
+            alert(L("lid.mismatch.title"), L(expected ? "lid.mismatch.notOn" : "lid.mismatch.notOff"))
+        }
+        if lidModeOn != real {
+            lidModeOn = real
+            if !real { lidOwnedSince = nil }
+        }
+        refreshIcon()
+    }
+
+    /// Power source / battery / thermal / Low Power Mode changed (or the 60 s safety tick).
+    private func powerChanged() {
+        verifyLidState()
+        guard lidModeOn, lidOwnedSince != nil else { return }
+        if let reason = LidGuard.tripReason(since: lidOwnedSince) {
+            setLidMode(false, interactive: false)
+            notify(L("guard.title"), reason)
         }
     }
 
+    /// After a crash/force-quit Kofein may have left SleepDisabled = 1 behind (it's persisted on disk).
+    private func recoverStuckSleepDisabled() {
+        guard PowerState.sleepDisabled else { lidOwnedSince = nil; return }
+        let a = NSAlert()
+        if lidOwnedSince != nil {
+            a.messageText = L("recover.title")
+            a.informativeText = L("recover.text.ours")
+        } else {
+            a.messageText = L("recover.title")
+            a.informativeText = L("recover.text.foreign")
+        }
+        a.addButton(withTitle: L("recover.turnOff"))
+        a.addButton(withTitle: L("recover.keep"))
+        NSApp.activate(ignoringOtherApps: true)
+        if a.runModal() == .alertFirstButtonReturn {
+            setLidMode(false)
+        } else if lidOwnedSince == nil {
+            lidOwnedSince = Date()   // adopt it, so guards apply from now on
+        }
+    }
+
+    /// When closed-lid mode ends while the lid is already shut (and no external display keeps it awake),
+    /// resetting the flag alone won't put the Mac to sleep — the battery would drain overnight.
+    private func sleepIfLidClosed() {
+        guard PowerState.lidClosed else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        p.arguments = ["sleepnow"]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+    }
+
+    private func notify(_ title: String, _ text: String) {
+        // Lightweight, permission-free: a non-blocking alert-style banner via NSUserNotification is gone,
+        // so use a floating NSAlert only when the user can see it; otherwise just log.
+        NSLog("Kofein: %@ — %@", title, text)
+        if !PowerState.lidClosed { alert(title, text) }
+    }
+
     @discardableResult
-    private func setLidMode(_ on: Bool) -> Bool {
+    private func setLidMode(_ on: Bool, interactive: Bool = true) -> Bool {
         let arg = on ? "1" : "0"
-        // 1) Passwordless, via the sudoers rule (/etc/sudoers.d/kofein) if installed.
-        if Self.runSudoPmset(arg) {
-            lidModeOn = on
-            refreshIcon()
-            refreshLidStateAsync()
-            return true
+        var ok = Self.runSudoPmset(arg)   // 1) passwordless via the sudoers rule, if installed
+        if !ok, interactive {
+            // 2) Fallback: standard admin password prompt (NSAppleScript must run on the main thread).
+            //    The command is a hardcoded literal — nothing user-controlled is interpolated.
+            let script = on
+                ? "do shell script \"/usr/bin/pmset -a disablesleep 1\" with administrator privileges"
+                : "do shell script \"/usr/bin/pmset -a disablesleep 0\" with administrator privileges"
+            var err: NSDictionary?
+            NSAppleScript(source: script)?.executeAndReturnError(&err)
+            ok = err == nil
+            if let err, (err[NSAppleScript.errorNumber] as? Int) != -128 {   // -128 = user cancelled
+                alert(L("error.pmset.title"), "\(err[NSAppleScript.errorMessage] ?? err)")
+            }
         }
-        // 2) Fallback: standard admin password prompt (NSAppleScript must run on the main thread).
-        let cmd = "/usr/bin/pmset -a disablesleep \(arg)"
-        let script = "do shell script \"\(cmd)\" with administrator privileges"
-        var err: NSDictionary?
-        NSAppleScript(source: script)?.executeAndReturnError(&err)
-        if err == nil { lidModeOn = on }
-        refreshIcon()
-        refreshLidStateAsync()   // verify the real state in the background
-        if let err, (err[NSAppleScript.errorNumber] as? Int) != -128 {   // -128 = user cancelled
-            alert(L("error.pmset.title"), "\(err[NSAppleScript.errorMessage] ?? err)")
+        if ok {
+            lidOwnedSince = on ? Date() : nil
+            if !on { sleepIfLidClosed() }
         }
-        return err == nil
+        verifyLidState(expected: ok ? on : nil)
+        return ok
     }
 
     // MARK: UI
@@ -463,7 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        refreshLidStateAsync()   // pmset in the background, never blocks the menu
+        verifyLidState()   // cheap IORegistry read, never blocks the menu
         refreshIcon()
         menu.removeAllItems()
 
@@ -498,6 +697,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let lid = toggle(L("menu.lid"), lidModeOn, #selector(toggleLid))
         lid.toolTip = L("menu.lid.tooltip")
         menu.addItem(lid)
+        let maxItem = NSMenuItem(title: "   " + L("menu.lid.max"), action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for h in [0, 2, 4, 8, 12] {
+            let it = item(h == 0 ? L("menu.lid.max.none") : L("menu.lid.max.hours", h), #selector(setLidMax(_:)))
+            it.tag = h
+            it.state = LidGuard.maxHours == h ? .on : .off
+            sub.addItem(it)
+        }
+        maxItem.submenu = sub
+        menu.addItem(maxItem)
+        menu.addItem(disabledItem("   " + L("menu.lid.guards", LidGuard.batteryFloor)))
 
         menu.addItem(.separator())
         menu.addItem(toggle(L("menu.autoStart"), UserDefaults.standard.bool(forKey: "autoStart"), #selector(toggleAutoStart)))
@@ -548,6 +758,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleLid() {
         if !lidModeOn {
+            if let reason = LidGuard.tripReason(since: nil) {   // don't even start if a guard would trip
+                alert(L("guard.title"), reason)
+                return
+            }
             let a = NSAlert()
             a.messageText = L("lid.confirm.title")
             a.informativeText = L("lid.confirm.text")
@@ -562,6 +776,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleAutoStart() {
         let d = UserDefaults.standard
         d.set(!d.bool(forKey: "autoStart"), forKey: "autoStart")
+    }
+
+    @objc private func setLidMax(_ sender: NSMenuItem) {
+        LidGuard.maxHours = sender.tag
+        powerChanged()
     }
 
     @objc private func toggleLoginItem() {

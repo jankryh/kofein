@@ -58,3 +58,21 @@
 "update.error.noAsset" = "Poslední verze nemá ke stažení .zip.";
 "update.error.notWritable" = "Do %@ nelze zapisovat. Přesuň Kofein do složky, kam můžeš zapisovat (např. /Applications jako admin).";
 "update.error.install" = "Aktualizaci se nepodařilo nainstalovat: %@";
+
+"lid.mismatch.title" = "Stav režimu zavřeného víka se změnil";
+"lid.mismatch.notOn" = "macOS hlásí, že spánek je stále povolený — režim zavřeného víka NENÍ aktivní.";
+"lid.mismatch.notOff" = "macOS hlásí, že spánek je stále vypnutý — režim zavřeného víka je pořád aktivní.";
+"menu.lid.max" = "Vypnout režim zavřeného víka po";
+"menu.lid.max.none" = "Bez časového limitu";
+"menu.lid.max.hours" = "%d hodinách";
+"menu.lid.guards" = "Auto-vypnutí: baterie < %d %%, přehřátí, úsporný režim";
+"guard.title" = "Režim zavřeného víka vypnut";
+"guard.battery" = "Baterie je na %d %%.";
+"guard.thermal" = "Mac se příliš zahřívá.";
+"guard.lowPower" = "Na baterii je zapnutý úsporný režim.";
+"guard.maxTime" = "Běžel déle než %d hodin.";
+"recover.title" = "Spánek je na tomto Macu vypnutý";
+"recover.text.ours" = "Kofein nechal zapnutý režim zavřeného víka (pmset disablesleep) — nejspíš po pádu nebo vynuceném ukončení. Mac neusne ani se zavřeným víkem, ani na baterii.";
+"recover.text.foreign" = "Spánek je na tomto Macu vypnutý (pmset disablesleep), ale ne Kofeinem. Mac neusne ani se zavřeným víkem, ani na baterii.";
+"recover.turnOff" = "Zapnout spánek zpět";
+"recover.keep" = "Nechat vypnutý";

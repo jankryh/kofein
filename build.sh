@@ -15,7 +15,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -target arm64-apple-macos13.0 \
-  -framework AppKit -framework ServiceManagement -framework IOKit \
+  -framework AppKit -framework ServiceManagement -framework IOKit -framework Security -framework CryptoKit \
   Sources/main.swift -o "$APP/Contents/MacOS/Kofein"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -45,6 +45,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 cp Resources/Kofein.icns "$APP/Contents/Resources/Kofein.icns"
+cp Resources/update_public_key.txt "$APP/Contents/Resources/update_public_key.txt"
 for lang in en cs; do
   mkdir -p "$APP/Contents/Resources/$lang.lproj"
   plutil -lint -s "Resources/$lang.lproj/Localizable.strings"
