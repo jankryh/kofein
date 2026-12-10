@@ -1,0 +1,60 @@
+/* Kofein — čeština */
+
+"duration.indefinite" = "Bez omezení";
+"duration.15m" = "15 minut";
+"duration.1h" = "1 hodina";
+"duration.2h" = "2 hodiny";
+"duration.4h" = "4 hodiny";
+"duration.8h" = "8 hodin";
+
+"remaining.hm" = "%d h %d min";
+"remaining.m" = "%d min";
+
+"status.active.remaining" = "Aktivní — zbývá %@";
+"status.active.indefinite" = "Aktivní — bez omezení";
+"status.inactive" = "Neaktivní";
+
+"tooltip.active" = "Kofein: aktivní";
+"tooltip.inactive" = "Kofein: neaktivní";
+
+"menu.stop" = "Vypnout";
+"menu.startFor" = "Spustit na:";
+"menu.mode" = "Režim (platí pro další spuštění):";
+"menu.mode.system" = "Systém neusne (jen na adaptéru)";
+"menu.mode.display" = "Displej nezhasne";
+"menu.mode.disk" = "Disk neusne";
+"menu.lid" = "Běžet i se zavřeným víkem (pmset, admin)";
+"menu.lid.tooltip" = "pmset -a disablesleep 1 — vypne spánek úplně, i na baterii. Při ukončení Kofeinu se vrací zpět.";
+"menu.autoStart" = "Zapnout při startu Kofeinu";
+"menu.loginItem" = "Spouštět po přihlášení";
+"menu.about" = "O aplikaci Kofein…";
+"menu.quit" = "Ukončit Kofein";
+
+"lid.confirm.title" = "Vypnout spánek úplně?";
+"lid.confirm.text" = "Mac neusne ani se zavřeným víkem, ani na baterii (pmset disablesleep 1). V batohu se bude hřát a vybíjet. Při ukončení Kofeinu se nastavení vrátí.";
+"lid.confirm.ok" = "Zapnout";
+"lid.confirm.cancel" = "Zrušit";
+
+"error.start.title" = "Nepodařilo se zapnout Kofein";
+"error.start.text" = "IOPMAssertionCreateWithName(%@) vrátil chybu 0x%@.";
+"error.pmset.title" = "pmset selhal";
+"error.loginItem.title" = "Spouštění po přihlášení";
+
+"about.tagline" = "Drží Mac vzhůru — bez Amphetaminu, bez caffeinate.";
+"about.features" = "Nativní IOKit power assertions · režim zavřeného víka (pmset)";
+"about.built" = "Sestaveno %@";
+
+"menu.checkUpdates" = "Zkontrolovat aktualizace…";
+"menu.autoUpdate" = "Kontrolovat aktualizace automaticky";
+"update.available.title" = "Je dostupný Kofein %@";
+"update.available.text" = "Máš verzi %@. Nainstalovat aktualizaci teď? Kofein se restartuje.";
+"update.install" = "Nainstalovat a restartovat";
+"update.later" = "Později";
+"update.skip" = "Přeskočit tuto verzi";
+"update.upToDate.title" = "Máš aktuální verzi";
+"update.upToDate.text" = "Kofein %@ je nejnovější verze.";
+"update.error.title" = "Aktualizace selhala";
+"update.error.noRelease" = "Na GitHubu zatím není vydaná žádná verze.";
+"update.error.noAsset" = "Poslední verze nemá ke stažení .zip.";
+"update.error.notWritable" = "Do %@ nelze zapisovat. Přesuň Kofein do složky, kam můžeš zapisovat (např. /Applications jako admin).";
+"update.error.install" = "Aktualizaci se nepodařilo nainstalovat: %@";

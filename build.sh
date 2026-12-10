@@ -32,6 +32,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${BUILD}</string>
   <key>KofeinBuildDate</key><string>${BUILD_DATE}</string>
   <key>KofeinCommit</key><string>${COMMIT}</string>
+  <key>KofeinRepo</key><string>${KOFEIN_REPO:-jankryh/kofein}</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>cs</string></array>
   <key>NSHumanReadableCopyright</key><string>© $(date +%Y) Jan Kryhut</string>
   <key>CFBundleIconFile</key><string>Kofein</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -42,7 +45,25 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 cp Resources/Kofein.icns "$APP/Contents/Resources/Kofein.icns"
+for lang in en cs; do
+  mkdir -p "$APP/Contents/Resources/$lang.lproj"
+  plutil -lint -s "Resources/$lang.lproj/Localizable.strings"
+  cp "Resources/$lang.lproj/Localizable.strings" "$APP/Contents/Resources/$lang.lproj/"
+done
 
-# ad-hoc podpis (lokální build, bez Developer ID)
-codesign --force --sign - "$APP"
+# Code signing:
+#   - Developer ID (preferred): set SIGN_IDENTITY, or it is auto-detected from the keychain
+#     ("Developer ID Application: …"). Signed with hardened runtime + secure timestamp,
+#     which is what notarization requires.
+#   - Otherwise ad-hoc (local builds only; Gatekeeper will warn on other Macs).
+SIGN_IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
+  | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)}"
+if [[ -n "$SIGN_IDENTITY" ]]; then
+  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+  echo "Signed with: $SIGN_IDENTITY"
+else
+  codesign --force --sign - "$APP"
+  echo "Signed ad-hoc (no Developer ID found)"
+fi
+codesign --verify --deep --strict "$APP"
 echo "Built $APP — Kofein ${VERSION} (build ${BUILD}, ${BUILD_DATE})"

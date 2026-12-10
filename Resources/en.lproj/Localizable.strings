@@ -1,0 +1,60 @@
+/* Kofein — English */
+
+"duration.indefinite" = "Indefinitely";
+"duration.15m" = "15 minutes";
+"duration.1h" = "1 hour";
+"duration.2h" = "2 hours";
+"duration.4h" = "4 hours";
+"duration.8h" = "8 hours";
+
+"remaining.hm" = "%d h %d min";
+"remaining.m" = "%d min";
+
+"status.active.remaining" = "Active — %@ left";
+"status.active.indefinite" = "Active — indefinitely";
+"status.inactive" = "Inactive";
+
+"tooltip.active" = "Kofein: active";
+"tooltip.inactive" = "Kofein: inactive";
+
+"menu.stop" = "Turn Off";
+"menu.startFor" = "Keep awake for:";
+"menu.mode" = "Mode (applies to the next start):";
+"menu.mode.system" = "Keep system awake (on power adapter only)";
+"menu.mode.display" = "Keep display on";
+"menu.mode.disk" = "Keep disk awake";
+"menu.lid" = "Stay awake with the lid closed (pmset, admin)";
+"menu.lid.tooltip" = "pmset -a disablesleep 1 — disables sleep entirely, even on battery. Reverted when Kofein quits.";
+"menu.autoStart" = "Activate when Kofein starts";
+"menu.loginItem" = "Open at Login";
+"menu.about" = "About Kofein…";
+"menu.quit" = "Quit Kofein";
+
+"lid.confirm.title" = "Disable sleep entirely?";
+"lid.confirm.text" = "Your Mac won't sleep even with the lid closed or on battery (pmset disablesleep 1). In a bag it will get warm and drain the battery. The setting is reverted when Kofein quits.";
+"lid.confirm.ok" = "Enable";
+"lid.confirm.cancel" = "Cancel";
+
+"error.start.title" = "Couldn't activate Kofein";
+"error.start.text" = "IOPMAssertionCreateWithName(%@) failed with error 0x%@.";
+"error.pmset.title" = "pmset failed";
+"error.loginItem.title" = "Login item";
+
+"about.tagline" = "Keeps your Mac awake — no Amphetamine, no caffeinate.";
+"about.features" = "Native IOKit power assertions · closed-lid mode (pmset)";
+"about.built" = "Built %@";
+
+"menu.checkUpdates" = "Check for Updates…";
+"menu.autoUpdate" = "Check for Updates Automatically";
+"update.available.title" = "Kofein %@ is available";
+"update.available.text" = "You have version %@. Install the update now? Kofein will restart.";
+"update.install" = "Install and Restart";
+"update.later" = "Later";
+"update.skip" = "Skip This Version";
+"update.upToDate.title" = "You're up to date";
+"update.upToDate.text" = "Kofein %@ is the latest version.";
+"update.error.title" = "Update failed";
+"update.error.noRelease" = "No release has been published on GitHub yet.";
+"update.error.noAsset" = "The latest release has no .zip download.";
+"update.error.notWritable" = "Can't write to %@. Move Kofein to a folder you can write to (e.g. /Applications as an admin user).";
+"update.error.install" = "The update could not be installed: %@";
