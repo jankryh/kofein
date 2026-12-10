@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'Resources/*.png']
   pull_request:
 
 permissions:
@@ -11,8 +12,9 @@ permissions:
 jobs:
   test-and-build:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7   # node24 runtime
       - name: Toolchain
         run: swift --version && xcodebuild -version
       - name: Unit tests
