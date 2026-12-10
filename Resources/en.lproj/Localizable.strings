@@ -96,3 +96,10 @@
 "menu.auto.urlHint" = "Scripting: kofein://activate?minutes=30 · CLI: kofein on 30";
 "notify.endingSoon.title" = "Kofein ends in 5 minutes";
 "notify.endingSoon.text" = "Your Mac may go to sleep after %@.";
+
+"menu.settings" = "Settings…";
+"settings.title" = "Kofein Settings";
+"settings.section.mode" = "Keep awake";
+"settings.section.controls" = "Controls";
+"settings.section.general" = "General";
+"settings.leftClick" = "Left click toggles, right click opens the menu";

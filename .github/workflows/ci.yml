@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version && xcodebuild -version
+      - name: Unit tests
+        run: swift test
+      - name: Build app (ad-hoc signed — release signing happens locally via release.sh)
+        env:
+          SIGN_IDENTITY: "-"
+        run: |
+          ./build.sh
+          codesign --verify --deep --strict build/Kofein.app
+          plutil -lint build/Kofein.app/Contents/Info.plist
+      - name: Shell lint
+        run: bash -n build.sh release.sh install-sudoers.sh Tools/kofein

@@ -96,3 +96,10 @@
 "menu.auto.urlHint" = "Skripty: kofein://activate?minutes=30 · CLI: kofein on 30";
 "notify.endingSoon.title" = "Kofein končí za 5 minut";
 "notify.endingSoon.text" = "Mac může po %@ usnout.";
+
+"menu.settings" = "Nastavení…";
+"settings.title" = "Nastavení Kofeinu";
+"settings.section.mode" = "Udržovat vzhůru";
+"settings.section.controls" = "Ovládání";
+"settings.section.general" = "Obecné";
+"settings.leftClick" = "Levý klik přepíná, pravý otevře menu";

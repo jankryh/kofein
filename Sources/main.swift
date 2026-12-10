@@ -88,6 +88,70 @@ enum Prefs {
     static var hotkey: Bool { get { bool("hotkey.enabled", true) } set { d.set(newValue, forKey: "hotkey.enabled") } }
     static var showCountdown: Bool { get { bool("ui.countdown", true) } set { d.set(newValue, forKey: "ui.countdown") } }
     static var notifyBeforeEnd: Bool { get { bool("ui.notifyBeforeEnd", true) } set { d.set(newValue, forKey: "ui.notifyBeforeEnd") } }
+    /// Left click toggles; right click / ⌥-click / ⌃-click opens the menu (KeepingYouAwake style).
+    static var leftClickToggles: Bool { get { bool("ui.leftClickToggles", false) } set { d.set(newValue, forKey: "ui.leftClickToggles") } }
+}
+
+// MARK: - Settings window
+
+/// Plain AppKit settings window built from checkbox rows bound to closures.
+final class SettingsWindowController: NSWindowController {
+    struct Row { let title: String; let get: () -> Bool; let set: (Bool) -> Void }
+    struct Section { let title: String; let rows: [Row] }
+
+    private var boxes: [(NSButton, Row)] = []
+    var onChange: (() -> Void)?
+
+    init(sections: [Section]) {
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 10),
+                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        win.title = L("settings.title")
+        win.isReleasedWhenClosed = false
+        super.init(window: win)
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
+        for (i, sec) in sections.enumerated() {
+            if i > 0 { stack.setCustomSpacing(16, after: stack.arrangedSubviews.last!) }
+            let header = NSTextField(labelWithString: sec.title)
+            header.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+            stack.addArrangedSubview(header)
+            for row in sec.rows {
+                let b = NSButton(checkboxWithTitle: row.title, target: self, action: #selector(toggled(_:)))
+                b.state = row.get() ? .on : .off
+                boxes.append((b, row))
+                stack.addArrangedSubview(b)
+            }
+        }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSView()
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            content.widthAnchor.constraint(greaterThanOrEqualToConstant: 420),
+        ])
+        win.contentView = content
+        win.layoutIfNeeded()
+        win.setContentSize(content.fittingSize)
+        win.center()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func refresh() { boxes.forEach { $0.0.state = $0.1.get() ? .on : .off } }
+
+    @objc private func toggled(_ sender: NSButton) {
+        guard let row = boxes.first(where: { $0.0 === sender })?.1 else { return }
+        row.set(sender.state == .on)
+        refresh()
+        onChange?()
+    }
 }
 
 /// Locale-correct durations with proper plurals (cs: 1 minuta / 2 minuty / 5 minut) in the app's UI language.
@@ -110,22 +174,7 @@ enum Fmt {
         let f = DateFormatter(); f.locale = locale; f.timeStyle = .short; f.dateStyle = .none
         return f.string(from: date)
     }
-    /// Compact menu-bar countdown: "1:05" or "45m".
-    static func compact(_ seconds: Int) -> String {
-        let h = seconds / 3600, m = (seconds % 3600 + 59) / 60
-        return h > 0 ? String(format: "%d:%02d", h, m) : "\(m)m"
-    }
-}
-
-/// Parses "17:30" / "1730" into the next occurrence of that clock time.
-func nextOccurrence(of hhmm: String) -> Date? {
-    let digits = hhmm.filter(\.isNumber)
-    guard digits.count == 3 || digits.count == 4, let v = Int(digits) else { return nil }
-    let h = v / 100, m = v % 100
-    guard (0..<24).contains(h), (0..<60).contains(m) else { return nil }
-    let cal = Calendar.current
-    guard let today = cal.date(bySettingHour: h, minute: m, second: 0, of: Date()) else { return nil }
-    return today > Date() ? today : cal.date(byAdding: .day, value: 1, to: today)
+    static func compact(_ seconds: Int) -> String { compactCountdown(seconds) }
 }
 
 func showAlert(_ title: String, _ text: String) {
@@ -179,9 +228,9 @@ enum UpdateSignature {
 
     static func verify(file: URL, signatureB64: String) -> Bool {
         guard let key = publicKey,
-              let sig = Data(base64Encoded: signatureB64.trimmingCharacters(in: .whitespacesAndNewlines)),
               let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
-        return key.isValidSignature(sig, for: data)
+        return verifyEd25519(data: data, signatureB64: signatureB64,
+                             publicKeyB64: key.rawRepresentation.base64EncodedString())
     }
 }
 
@@ -199,15 +248,7 @@ final class Updater {
     }
 
     /// Semantic-ish comparison: "1.10.0" > "1.9.3".
-    static func isNewer(_ a: String, than b: String) -> Bool {
-        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
-        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
-        for i in 0..<max(pa.count, pb.count) {
-            let x = i < pa.count ? pa[i] : 0, y = i < pb.count ? pb[i] : 0
-            if x != y { return x > y }
-        }
-        return false
-    }
+    static func isNewer(_ a: String, than b: String) -> Bool { versionIsNewer(a, than: b) }
 
     /// Quiet background checks: shortly after launch, then every 6 h (at most once a day).
     func startAutomaticChecks() {
@@ -360,7 +401,8 @@ final class Updater {
         let newVersion = newBundle.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         let newBuild = Int(newBundle.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
         let myBuild = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
-        let newer = Self.isNewer(newVersion, than: currentVersion) || (newVersion == currentVersion && newBuild > myBuild)
+        let newer = updateIsAcceptable(newVersion: newVersion, newBuild: newBuild,
+                                       currentVersion: currentVersion, currentBuild: myBuild)
         guard newer else { throw UpdateError.notNewer("\(newVersion) (\(newBuild))") }
 
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path])
@@ -464,16 +506,18 @@ enum LidGuard {
 
     static func tripReason(since: Date?) -> String? {
         let b = PowerState.battery
-        if b.onBattery, let p = b.percent, p < batteryFloor { return L("guard.battery", p) }
-        switch ProcessInfo.processInfo.thermalState {
-        case .serious, .critical: return L("guard.thermal")
-        default: break
+        let thermal = ProcessInfo.processInfo.thermalState
+        let trip = lidTrip(onBattery: b.onBattery, batteryPercent: b.percent, batteryFloor: batteryFloor,
+                           thermalSerious: thermal == .serious || thermal == .critical,
+                           lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                           maxHours: maxHours, since: since)
+        switch trip {
+        case .battery(let p): return L("guard.battery", p)
+        case .thermal: return L("guard.thermal")
+        case .lowPower: return L("guard.lowPower")
+        case .maxTime(let h): return L("guard.maxTime", h)
+        case nil: return nil
         }
-        if b.onBattery, ProcessInfo.processInfo.isLowPowerModeEnabled { return L("guard.lowPower") }
-        if maxHours > 0, let since, Date().timeIntervalSince(since) > Double(maxHours) * 3600 {
-            return L("guard.maxTime", maxHours)
-        }
-        return nil
     }
 }
 
@@ -491,6 +535,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var guardTimer: Timer?
     private var lastOnBattery: Bool?
     private var hotKeyRef: EventHotKeyRef?
+    private var settingsWC: SettingsWindowController?
+    private let statusMenu = NSMenu()
     private var lastStatusJSON = ""
     static let statusFile: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -507,9 +553,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let menu = NSMenu()
-        menu.delegate = self
-        statusItem.menu = menu
+        statusItem.autosaveName = "Kofein"
+        statusMenu.delegate = self
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(statusClicked(_:))
+        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         lidModeOn = PowerState.sleepDisabled
         refreshIcon()
 
@@ -540,6 +588,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if lidModeOn { setLidMode(false) }
     }
 
+    /// Left click toggles (if enabled); right/⌥/⌃ click — or always, when disabled — opens the menu.
+    @objc private func statusClicked(_ sender: NSStatusBarButton) {
+        let ev = NSApp.currentEvent
+        let wantsMenu = ev?.type == .rightMouseUp
+            || ev?.modifierFlags.contains(.option) == true
+            || ev?.modifierFlags.contains(.control) == true
+        if Prefs.leftClickToggles && !wantsMenu {
+            if isActive { stop() } else { start(.indefinite) }
+            return
+        }
+        statusItem.menu = statusMenu          // attach just for this click, so the action keeps firing
+        sender.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    // MARK: Settings
+
+    @objc private func settingsAction() {
+        if settingsWC == nil {
+            typealias R = SettingsWindowController.Row
+            let wc = SettingsWindowController(sections: [
+                .init(title: L("settings.section.mode"), rows: [
+                    R(title: L("menu.mode.system"), get: { [unowned self] in self.flags.system },
+                      set: { [unowned self] v in self.flags.system = v; self.flags.save(); self.restartIfActive() }),
+                    R(title: L("menu.mode.display"), get: { [unowned self] in self.flags.display },
+                      set: { [unowned self] v in self.flags.display = v; self.flags.save(); self.restartIfActive() }),
+                    R(title: L("menu.mode.disk"), get: { [unowned self] in self.flags.disk },
+                      set: { [unowned self] v in self.flags.disk = v; self.flags.save(); self.restartIfActive() }),
+                ]),
+                .init(title: L("menu.automation"), rows: [
+                    R(title: L("menu.auto.startOnAC"), get: { Prefs.startOnAC }, set: { Prefs.startOnAC = $0 }),
+                    R(title: L("menu.auto.stopOnBattery"), get: { Prefs.stopOnBattery }, set: { Prefs.stopOnBattery = $0 }),
+                    R(title: L("menu.auto.stopOnLock"), get: { Prefs.stopOnLock }, set: { Prefs.stopOnLock = $0 }),
+                    R(title: L("menu.autoStart"), get: { UserDefaults.standard.bool(forKey: "autoStart") },
+                      set: { UserDefaults.standard.set($0, forKey: "autoStart") }),
+                ]),
+                .init(title: L("settings.section.controls"), rows: [
+                    R(title: L("menu.auto.hotkey"), get: { Prefs.hotkey },
+                      set: { [unowned self] v in Prefs.hotkey = v; self.updateHotKey() }),
+                    R(title: L("settings.leftClick"), get: { Prefs.leftClickToggles }, set: { Prefs.leftClickToggles = $0 }),
+                    R(title: L("menu.auto.countdown"), get: { Prefs.showCountdown },
+                      set: { [unowned self] v in Prefs.showCountdown = v; self.refreshIcon() }),
+                    R(title: L("menu.auto.notify"), get: { Prefs.notifyBeforeEnd },
+                      set: { [unowned self] v in Prefs.notifyBeforeEnd = v; self.scheduleEndingSoon() }),
+                ]),
+                .init(title: L("settings.section.general"), rows: [
+                    R(title: L("menu.loginItem"), get: { SMAppService.mainApp.status == .enabled },
+                      set: { [unowned self] _ in self.toggleLoginItem() }),
+                    R(title: L("menu.autoUpdate"), get: { Updater.shared.autoCheck }, set: { Updater.shared.autoCheck = $0 }),
+                ]),
+            ])
+            settingsWC = wc
+        }
+        settingsWC?.refresh()
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWC?.showWindow(nil)
+        settingsWC?.window?.makeKeyAndOrderFront(nil)
+    }
+
     // MARK: URL scheme  (kofein://activate?minutes=30 | ?hours=2 | ?until=17:30, deactivate, toggle, lid-off)
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -559,20 +666,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if isActive { stop() } else { start(seconds: Self.seconds(from: q)) }
         case "lid-off":
             if lidModeOn { setLidMode(false) }              // turning closed-lid mode ON needs the menu (confirmation)
+        case "settings", "preferences":
+            settingsAction()
         default:
             NSLog("Kofein: unknown URL command %@", url.absoluteString)
         }
     }
 
     /// nil = indefinite. Accepts seconds / minutes / hours / until=HH:MM.
-    static func seconds(from q: [String: String]) -> Int? {
-        if let u = q["until"], let date = nextOccurrence(of: u) { return max(Int(date.timeIntervalSinceNow), 60) }
-        var total = 0
-        if let s = q["seconds"].flatMap(Int.init) { total += s }
-        if let m = q["minutes"].flatMap(Int.init) { total += m * 60 }
-        if let h = q["hours"].flatMap(Int.init) { total += h * 3600 }
-        return total > 0 ? total : nil
-    }
+    static func seconds(from q: [String: String]) -> Int? { sessionSeconds(from: q) }
 
     // MARK: Global hotkey ⌃⌥⌘K (Carbon RegisterEventHotKey — needs no Accessibility permission)
 
@@ -903,6 +1005,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(item(L("menu.checkUpdates"), #selector(checkUpdatesAction)))
         menu.addItem(toggle(L("menu.autoUpdate"), Updater.shared.autoCheck, #selector(toggleAutoUpdate)))
+        menu.addItem(item(L("menu.settings"), #selector(settingsAction), key: ","))
         menu.addItem(item(L("menu.about"), #selector(aboutAction)))
         menu.addItem(item(L("menu.quit"), #selector(quitAction), key: "q"))
     }
@@ -1001,12 +1104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func customAction() {
         let suggestion = UserDefaults.standard.string(forKey: "last.custom") ?? "90"
         guard let v = ask(L("custom.title"), L("custom.text"), placeholder: "90", initial: suggestion) else { return }
-        // "90" = minutes, "1:30" = h:mm
-        var minutes: Int?
-        let parts = v.split(separator: ":")
-        if parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) { minutes = h * 60 + m }
-        else { minutes = Int(v) }
-        guard let minutes, minutes > 0, minutes <= 7 * 24 * 60 else { alert(L("custom.title"), L("input.invalid")); return }
+        guard let minutes = parseCustomMinutes(v) else { alert(L("custom.title"), L("input.invalid")); return }
         UserDefaults.standard.set(v, forKey: "last.custom")
         start(seconds: minutes * 60)
     }

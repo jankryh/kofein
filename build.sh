@@ -16,7 +16,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -target arm64-apple-macos13.0 \
   -framework AppKit -framework ServiceManagement -framework IOKit -framework Security -framework CryptoKit -framework Carbon -framework UserNotifications \
-  Sources/main.swift -o "$APP/Contents/MacOS/Kofein"
+  Sources/KofeinCore/Core.swift Sources/main.swift -o "$APP/Contents/MacOS/Kofein"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -65,7 +65,7 @@ done
 #   - Otherwise ad-hoc (local builds only; Gatekeeper will warn on other Macs).
 SIGN_IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
   | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)}"
-if [[ -n "$SIGN_IDENTITY" ]]; then
+if [[ -n "$SIGN_IDENTITY" && "$SIGN_IDENTITY" != "-" ]]; then
   codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
   echo "Signed with: $SIGN_IDENTITY"
 else

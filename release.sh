@@ -14,7 +14,10 @@ cd "$(dirname "$0")"
 
 VERSION="$(tr -d '[:space:]' < VERSION)"
 TAG="v$VERSION"
-NOTES="${1:-Kofein $VERSION}"
+# Release notes: argument, else the matching section of CHANGELOG.md.
+changelog_section() { awk -v hdr="## [$1]" 'index($0, hdr) == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md; }
+NOTES="${1:-$(changelog_section "$VERSION")}"
+[[ -n "$NOTES" ]] || NOTES="Kofein $VERSION"
 NOTARY_PROFILE="${NOTARY_PROFILE:-kofein-notary}"
 NOTARIZE="${NOTARIZE:-1}"
 
@@ -40,7 +43,8 @@ else
 fi
 
 ditto -c -k --keepParent build/Kofein.app "$ZIP"
-shasum -a 256 "$ZIP"
+SHA256="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
+echo "SHA-256: $SHA256"
 # Ed25519 update signature (key in the login keychain, see Tools/sign_update.swift)
 swift Tools/sign_update.swift "$ZIP"
 swift Tools/sign_update.swift --verify "$ZIP"
@@ -48,5 +52,13 @@ swift Tools/sign_update.swift --verify "$ZIP"
 git add BUILD_NUMBER && git commit -qm "Release $TAG (build $(cat BUILD_NUMBER))"
 git tag -a "$TAG" -m "Kofein $VERSION"
 git push origin HEAD --follow-tags
-gh release create "$TAG" "$ZIP" "$ZIP.sig" --title "Kofein $VERSION" --notes "$NOTES"
+gh release create "$TAG" "$ZIP" "$ZIP.sig" --title "Kofein $VERSION" \
+  --notes "$NOTES"$'\n\n'"SHA-256 (\`Kofein-$VERSION.zip\`): \`$SHA256\`"
 echo "Released $TAG"
+
+# Bump the Homebrew cask (jankryh/homebrew-tap), if the tap checkout exists.
+TAP="${TAP_DIR:-$HOME/Projects/homebrew-tap}"
+if [[ -f "$TAP/Casks/kofein.rb" ]]; then
+  sed -i '' -E "s/^  version \".*\"/  version \"$VERSION\"/; s/^  sha256 \".*\"/  sha256 \"$SHA256\"/" "$TAP/Casks/kofein.rb"
+  git -C "$TAP" commit -qam "kofein $VERSION" && git -C "$TAP" push -q && echo "Homebrew cask bumped to $VERSION"
+fi
