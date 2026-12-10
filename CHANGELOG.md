@@ -9,7 +9,9 @@ versioning: [SemVer](https://semver.org/). The in-app updater shows the GitHub R
 - Language setting (Same as macOS / English / Čeština), switches live without a restart.
 
 ### Changed
-- "Check for Updates Automatically" moved from the menu to Settings only (Check for Updates… stays in the menu).
+- Leaner menu: start/stop, durations, keep-awake modes, closed-lid mode, Check for Updates…, Settings, About, Quit.
+  Automation, shortcut, countdown, notifications, launch options, auto-update and the closed-lid time limit
+  moved to Settings.
 
 ### Fixed
 - Unit tests are time-zone independent (CI runs in UTC).

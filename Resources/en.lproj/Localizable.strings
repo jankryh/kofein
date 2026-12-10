@@ -107,3 +107,5 @@
 "settings.section.language" = "Language";
 "settings.language" = "App language:";
 "settings.language.system" = "Same as macOS";
+
+"settings.section.lid" = "Closed-lid mode (enable it from the menu)";

@@ -107,3 +107,5 @@
 "settings.section.language" = "Jazyk";
 "settings.language" = "Jazyk aplikace:";
 "settings.language.system" = "Podle macOS";
+
+"settings.section.lid" = "Režim zavřeného víka (zapíná se v menu)";

@@ -121,8 +121,10 @@ final class SettingsWindowController: NSWindowController {
     /// A pop-up choice: (value, title) options; get/set work with the value.
     struct Choice { let title: String; let options: [(String, String)]; let get: () -> String; let set: (String) -> Void }
     struct Section {
-        let title: String; let rows: [Row]; var choices: [Choice] = []
-        init(title: String, rows: [Row] = [], choices: [Choice] = []) { self.title = title; self.rows = rows; self.choices = choices }
+        let title: String; let rows: [Row]; var choices: [Choice] = []; var note: String?
+        init(title: String, rows: [Row] = [], choices: [Choice] = [], note: String? = nil) {
+            self.title = title; self.rows = rows; self.choices = choices; self.note = note
+        }
     }
 
     private var boxes: [(NSButton, Row)] = []
@@ -167,6 +169,14 @@ final class SettingsWindowController: NSWindowController {
                 b.state = row.get() ? .on : .off
                 boxes.append((b, row))
                 stack.addArrangedSubview(b)
+            }
+            if let note = sec.note {
+                let n = NSTextField(wrappingLabelWithString: note)
+                n.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+                n.textColor = .secondaryLabelColor
+                n.preferredMaxLayoutWidth = 380
+                n.isSelectable = false
+                stack.addArrangedSubview(n)
             }
         }
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -681,7 +691,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                       set: { [unowned self] v in Prefs.showCountdown = v; self.refreshIcon() }),
                     R(title: L("menu.auto.notify"), get: { Prefs.notifyBeforeEnd },
                       set: { [unowned self] v in Prefs.notifyBeforeEnd = v; self.scheduleEndingSoon() }),
-                ]),
+                ], note: L("menu.auto.urlHint")),
+                .init(title: L("settings.section.lid"), choices: [
+                    SettingsWindowController.Choice(
+                        title: L("menu.lid.max") + ":",
+                        options: [0, 2, 4, 8, 12].map { h in
+                            (String(h), h == 0 ? L("menu.lid.max.none") : L("menu.lid.max.hours", h))
+                        },
+                        get: { String(LidGuard.maxHours) },
+                        set: { [unowned self] v in LidGuard.maxHours = Int(v) ?? 0; self.powerChanged() }),
+                ], note: L("menu.lid.guards", LidGuard.batteryFloor)),
                 .init(title: L("settings.section.language"), choices: [
                     SettingsWindowController.Choice(
                         title: L("settings.language"),
@@ -1046,36 +1065,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
         let lid = toggle(L("menu.lid"), lidModeOn, #selector(toggleLid))
-        lid.toolTip = L("menu.lid.tooltip")
+        lid.toolTip = L("menu.lid.tooltip") + "\n" + L("menu.lid.guards", LidGuard.batteryFloor)
         menu.addItem(lid)
-        let maxItem = NSMenuItem(title: "   " + L("menu.lid.max"), action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        for h in [0, 2, 4, 8, 12] {
-            let it = item(h == 0 ? L("menu.lid.max.none") : L("menu.lid.max.hours", h), #selector(setLidMax(_:)))
-            it.tag = h
-            it.state = LidGuard.maxHours == h ? .on : .off
-            sub.addItem(it)
-        }
-        maxItem.submenu = sub
-        menu.addItem(maxItem)
-        menu.addItem(disabledItem("   " + L("menu.lid.guards", LidGuard.batteryFloor)))
-
-        menu.addItem(.separator())
-        let autoItem = NSMenuItem(title: L("menu.automation"), action: nil, keyEquivalent: "")
-        let auto = NSMenu()
-        auto.addItem(toggle(L("menu.auto.startOnAC"), Prefs.startOnAC, #selector(toggleStartOnAC)))
-        auto.addItem(toggle(L("menu.auto.stopOnBattery"), Prefs.stopOnBattery, #selector(toggleStopOnBattery)))
-        auto.addItem(toggle(L("menu.auto.stopOnLock"), Prefs.stopOnLock, #selector(toggleStopOnLock)))
-        auto.addItem(.separator())
-        auto.addItem(toggle(L("menu.auto.hotkey"), Prefs.hotkey, #selector(toggleHotkey)))
-        auto.addItem(toggle(L("menu.auto.countdown"), Prefs.showCountdown, #selector(toggleCountdown)))
-        auto.addItem(toggle(L("menu.auto.notify"), Prefs.notifyBeforeEnd, #selector(toggleNotify)))
-        auto.addItem(.separator())
-        auto.addItem(disabledItem(L("menu.auto.urlHint")))
-        autoItem.submenu = auto
-        menu.addItem(autoItem)
-        menu.addItem(toggle(L("menu.autoStart"), UserDefaults.standard.bool(forKey: "autoStart"), #selector(toggleAutoStart)))
-        menu.addItem(toggle(L("menu.loginItem"), SMAppService.mainApp.status == .enabled, #selector(toggleLoginItem)))
         menu.addItem(.separator())
         menu.addItem(item(L("menu.checkUpdates"), #selector(checkUpdatesAction)))
         menu.addItem(item(L("menu.settings"), #selector(settingsAction), key: ","))
@@ -1137,18 +1128,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setLidMode(!lidModeOn)
     }
 
-    @objc private func toggleAutoStart() {
-        let d = UserDefaults.standard
-        d.set(!d.bool(forKey: "autoStart"), forKey: "autoStart")
-    }
-
-    @objc private func toggleStartOnAC() { Prefs.startOnAC.toggle() }
-    @objc private func toggleStopOnBattery() { Prefs.stopOnBattery.toggle() }
-    @objc private func toggleStopOnLock() { Prefs.stopOnLock.toggle() }
-    @objc private func toggleHotkey() { Prefs.hotkey.toggle(); updateHotKey() }
-    @objc private func toggleCountdown() { Prefs.showCountdown.toggle(); refreshIcon() }
-    @objc private func toggleNotify() { Prefs.notifyBeforeEnd.toggle(); scheduleEndingSoon() }
-
     /// Small input dialog; returns the trimmed text or nil when cancelled.
     private func ask(_ title: String, _ text: String, placeholder: String, initial: String = "") -> String? {
         let a = NSAlert()
@@ -1180,11 +1159,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let minutes = parseCustomMinutes(v) else { alert(L("custom.title"), L("input.invalid")); return }
         UserDefaults.standard.set(v, forKey: "last.custom")
         start(seconds: minutes * 60)
-    }
-
-    @objc private func setLidMax(_ sender: NSMenuItem) {
-        LidGuard.maxHours = sender.tag
-        powerChanged()
     }
 
     @objc private func toggleLoginItem() {
