@@ -1,0 +1,111 @@
+/* Kofein — slovenčina */
+
+"duration.indefinite" = "Bez obmedzenia";
+"duration.15m" = "15 minút";
+"duration.1h" = "1 hodina";
+"duration.2h" = "2 hodiny";
+"duration.4h" = "4 hodiny";
+"duration.8h" = "8 hodín";
+
+"remaining.hm" = "%d h %d min";
+"remaining.m" = "%d min";
+
+"status.active.remaining" = "Aktívny — zostáva %@";
+"status.active.indefinite" = "Aktívny — bez obmedzenia";
+"status.inactive" = "Neaktívny";
+
+"tooltip.active" = "Kofein: aktívny";
+"tooltip.inactive" = "Kofein: neaktívny";
+
+"menu.stop" = "Vypnúť";
+"menu.startFor" = "Spustiť na:";
+"menu.mode" = "Režim (platí pre ďalšie spustenie):";
+"menu.mode.system" = "Systém nezaspí (len na adaptéri)";
+"menu.mode.display" = "Displej nezhasne";
+"menu.mode.disk" = "Disk nezaspí";
+"menu.lid" = "Bežať aj so zatvoreným vekom (pmset, admin)";
+"menu.lid.tooltip" = "pmset -a disablesleep 1 — vypne spánok úplne, aj na batérii. Pri ukončení Kofeinu sa vráti späť.";
+"menu.autoStart" = "Zapnúť pri spustení Kofeinu";
+"menu.loginItem" = "Spúšťať po prihlásení";
+"menu.about" = "O aplikácii Kofein…";
+"menu.quit" = "Ukončiť Kofein";
+
+"lid.confirm.title" = "Vypnúť spánok úplne?";
+"lid.confirm.text" = "Mac nezaspí ani so zatvoreným vekom, ani na batérii (pmset disablesleep 1). V batohu sa bude zahrievať a vybíjať. Pri ukončení Kofeinu sa nastavenie vráti.";
+"lid.confirm.ok" = "Zapnúť";
+"lid.confirm.cancel" = "Zrušiť";
+
+"error.start.title" = "Kofein sa nepodarilo zapnúť";
+"error.start.text" = "IOPMAssertionCreateWithName(%@) vrátil chybu 0x%@.";
+"error.pmset.title" = "pmset zlyhal";
+"error.loginItem.title" = "Spúšťanie po prihlásení";
+
+"about.tagline" = "Drží Mac hore — bez Amphetaminu, bez caffeinate.";
+"about.features" = "Natívne IOKit power assertions · režim zatvoreného veka (pmset)";
+"about.built" = "Zostavené %@";
+
+"menu.checkUpdates" = "Skontrolovať aktualizácie…";
+"menu.autoUpdate" = "Automaticky kontrolovať aktualizácie";
+"update.available.title" = "Je dostupný Kofein %@";
+"update.available.text" = "Máš verziu %@. Nainštalovať aktualizáciu teraz? Kofein sa reštartuje.";
+"update.install" = "Nainštalovať a reštartovať";
+"update.later" = "Neskôr";
+"update.skip" = "Preskočiť túto verziu";
+"update.upToDate.title" = "Máš aktuálnu verziu";
+"update.upToDate.text" = "Kofein %@ je najnovšia verzia.";
+"update.error.title" = "Aktualizácia zlyhala";
+"update.error.noRelease" = "Na GitHube zatiaľ nie je vydaná žiadna verzia.";
+"update.error.noAsset" = "Posledná verzia nemá na stiahnutie .zip.";
+"update.error.notWritable" = "Do %@ nie je možné zapisovať. Presuň Kofein do priečinka, kam môžeš zapisovať (napr. /Applications ako admin).";
+"update.error.install" = "Aktualizáciu sa nepodarilo nainštalovať: %@";
+
+"lid.mismatch.title" = "Stav režimu zatvoreného veka sa zmenil";
+"lid.mismatch.notOn" = "macOS hlási, že spánok je stále povolený — režim zatvoreného veka NIE JE aktívny.";
+"lid.mismatch.notOff" = "macOS hlási, že spánok je stále vypnutý — režim zatvoreného veka je stále aktívny.";
+"menu.lid.max" = "Vypnúť režim zatvoreného veka po";
+"menu.lid.max.none" = "Bez časového limitu";
+"menu.lid.max.hours" = "%d hodinách";
+"menu.lid.guards" = "Automatické vypnutie: batéria < %d %%, prehriatie, úsporný režim";
+"guard.title" = "Režim zatvoreného veka vypnutý";
+"guard.battery" = "Batéria je na %d %%.";
+"guard.thermal" = "Mac sa príliš zahrieva.";
+"guard.lowPower" = "Na batérii je zapnutý úsporný režim.";
+"guard.maxTime" = "Bežal dlhšie ako %d hodín.";
+"recover.title" = "Spánok je na tomto Macu vypnutý";
+"recover.text.ours" = "Kofein nechal zapnutý režim zatvoreného veka (pmset disablesleep) — pravdepodobne po páde alebo vynútenom ukončení. Mac nezaspí ani so zatvoreným vekom, ani na batérii.";
+"recover.text.foreign" = "Spánok je na tomto Macu vypnutý (pmset disablesleep), ale nie Kofeinom. Mac nezaspí ani so zatvoreným vekom, ani na batérii.";
+"recover.turnOff" = "Zapnúť spánok späť";
+"recover.keep" = "Nechať vypnutý";
+
+"remaining.until" = "%@ (do %@)";
+"menu.until" = "Do času…";
+"menu.custom" = "Vlastná dĺžka…";
+"until.title" = "Nechať hore do";
+"until.text" = "Zadaj čas, napr. 17:30.";
+"custom.title" = "Vlastná dĺžka";
+"custom.text" = "Minúty (napr. 90) alebo hodiny:minúty (napr. 1:30).";
+"input.invalid" = "Toto nevyzerá ako platná hodnota.";
+"button.start" = "Spustiť";
+"menu.automation" = "Automatizácia";
+"menu.auto.startOnAC" = "Spustiť po pripojení adaptéra";
+"menu.auto.stopOnBattery" = "Vypnúť pri prechode na batériu";
+"menu.auto.stopOnLock" = "Vypnúť pri zamknutí obrazovky";
+"menu.auto.hotkey" = "Globálna skratka ⌃⌥⌘K (prepnúť)";
+"menu.auto.countdown" = "Zobrazovať zostávajúci čas na lište ponúk";
+"menu.auto.notify" = "Upozorniť 5 minút pred koncom";
+"menu.auto.urlHint" = "Skripty: kofein://activate?minutes=30 · CLI: kofein on 30";
+"notify.endingSoon.title" = "Kofein končí o 5 minút";
+"notify.endingSoon.text" = "Mac môže po %@ zaspať.";
+
+"menu.settings" = "Nastavenia…";
+"settings.title" = "Nastavenia Kofeinu";
+"settings.section.mode" = "Udržiavať hore";
+"settings.section.controls" = "Ovládanie";
+"settings.section.general" = "Všeobecné";
+"settings.leftClick" = "Ľavé kliknutie prepína, pravé otvára menu";
+
+"settings.section.language" = "Jazyk";
+"settings.language" = "Jazyk aplikácie:";
+"settings.language.system" = "Podľa macOS";
+
+"settings.section.lid" = "Režim zatvoreného veka (zapína sa v menu)";

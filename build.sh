@@ -34,7 +34,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>KofeinCommit</key><string>${COMMIT}</string>
   <key>KofeinRepo</key><string>${KOFEIN_REPO:-jankryh/kofein}</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleLocalizations</key><array><string>en</string><string>cs</string></array>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>cs</string><string>sk</string></array>
   <key>NSHumanReadableCopyright</key><string>© $(date +%Y) Jan Kryhut</string>
   <key>CFBundleIconFile</key><string>Kofein</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -52,7 +52,7 @@ PLIST
 cp Resources/Kofein.icns "$APP/Contents/Resources/Kofein.icns"
 cp Resources/update_public_key.txt "$APP/Contents/Resources/update_public_key.txt"
 cp Tools/kofein "$APP/Contents/Resources/kofein" && chmod 755 "$APP/Contents/Resources/kofein"
-for lang in en cs; do
+for lang in en cs sk; do
   mkdir -p "$APP/Contents/Resources/$lang.lproj"
   plutil -lint -s "Resources/$lang.lproj/Localizable.strings"
   cp "Resources/$lang.lproj/Localizable.strings" "$APP/Contents/Resources/$lang.lproj/"

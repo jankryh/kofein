@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org/). The in-app updater shows the GitHub R
 
 ## [Unreleased]
 
+### Added
+- Slovak localization (Slovenčina) — selectable in Settings → Language or follows macOS.
+
 ## [1.6.1] - 2026-12-10
 
 ### Added

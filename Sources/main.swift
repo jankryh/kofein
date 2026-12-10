@@ -13,9 +13,9 @@ import ServiceManagement
 
 // MARK: - Localization
 
-/// UI language: "system" (follow macOS), "en" or "cs". Switches live — no restart needed.
+/// UI language: "system" (follow macOS), "en", "cs" or "sk". Switches live — no restart needed.
 enum AppLanguage {
-    static let supported = ["en", "cs"]
+    static let supported = ["en", "cs", "sk"]
     static var choice: String {
         get { UserDefaults.standard.string(forKey: "ui.language") ?? "system" }
         set { UserDefaults.standard.set(newValue, forKey: "ui.language"); cachedBundle = nil }
@@ -704,7 +704,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 .init(title: L("settings.section.language"), choices: [
                     SettingsWindowController.Choice(
                         title: L("settings.language"),
-                        options: [("system", L("settings.language.system")), ("en", "English"), ("cs", "Čeština")],
+                        options: [("system", L("settings.language.system")), ("en", "English"), ("cs", "Čeština"), ("sk", "Slovenčina")],
                         get: { AppLanguage.choice },
                         set: { [unowned self] v in
                             AppLanguage.choice = v
