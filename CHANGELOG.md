@@ -5,6 +5,8 @@ versioning: [SemVer](https://semver.org/). The in-app updater shows the GitHub R
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-10
+
 ### Added
 - Language setting (Same as macOS / English / Čeština), switches live without a restart.
 
@@ -63,7 +65,8 @@ versioning: [SemVer](https://semver.org/). The in-app updater shows the GitHub R
 - Developer ID signing and notarization, `release.sh`, About window with version/build/commit, Czech + English UI,
   Check for Updates from GitHub Releases, passwordless closed-lid mode via `install-sudoers.sh`, app icon.
 
-[Unreleased]: https://github.com/jankryh/kofein/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/jankryh/kofein/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/jankryh/kofein/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/jankryh/kofein/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/jankryh/kofein/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/jankryh/kofein/compare/v1.3.0...v1.4.0
