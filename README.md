@@ -138,8 +138,8 @@ existing installs can no longer be updated automatically. Keep an **encrypted ba
 manager needed; the file is useless without the passphrase):
 
 ```bash
-swift Tools/sign_update.swift --export ~/Dropbox/Privat/kofein-update-key.enc   # asks for a passphrase
-swift Tools/sign_update.swift --import ~/Dropbox/Privat/kofein-update-key.enc   # restore on a new Mac
+swift Tools/sign_update.swift --export ~/Library/CloudStorage/Dropbox/Privat/kofein-update-key.enc   # asks for a passphrase
+swift Tools/sign_update.swift --import ~/Library/CloudStorage/Dropbox/Privat/kofein-update-key.enc   # restore on a new Mac
 ```
 
 ## Development
