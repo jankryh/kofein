@@ -76,3 +76,23 @@
 "recover.text.foreign" = "Sleep is disabled on this Mac (pmset disablesleep), but not by Kofein. Your Mac won't sleep, not even with the lid closed or on battery.";
 "recover.turnOff" = "Turn Sleep Back On";
 "recover.keep" = "Keep It Off";
+
+"remaining.until" = "%@ (until %@)";
+"menu.until" = "Until…";
+"menu.custom" = "Custom duration…";
+"until.title" = "Keep awake until";
+"until.text" = "Enter a time, e.g. 17:30.";
+"custom.title" = "Custom duration";
+"custom.text" = "Minutes (e.g. 90) or hours:minutes (e.g. 1:30).";
+"input.invalid" = "That doesn't look like a valid value.";
+"button.start" = "Start";
+"menu.automation" = "Automation";
+"menu.auto.startOnAC" = "Start when the power adapter is connected";
+"menu.auto.stopOnBattery" = "Stop when switching to battery";
+"menu.auto.stopOnLock" = "Stop when the screen locks";
+"menu.auto.hotkey" = "Global shortcut ⌃⌥⌘K (toggle)";
+"menu.auto.countdown" = "Show remaining time in the menu bar";
+"menu.auto.notify" = "Notify 5 minutes before the end";
+"menu.auto.urlHint" = "Scripting: kofein://activate?minutes=30 · CLI: kofein on 30";
+"notify.endingSoon.title" = "Kofein ends in 5 minutes";
+"notify.endingSoon.text" = "Your Mac may go to sleep after %@.";

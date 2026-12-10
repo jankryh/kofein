@@ -3,6 +3,8 @@
 // Build: ./build.sh   (produces build/Kofein.app)
 
 import AppKit
+import Carbon.HIToolbox
+import UserNotifications
 import CryptoKit
 import IOKit.ps
 import IOKit.pwr_mgt
@@ -74,6 +76,56 @@ struct Flags {
         d.set(system, forKey: "flags.system")
         d.set(disk, forKey: "flags.disk")
     }
+}
+
+/// Small user preferences for automation (1.5).
+enum Prefs {
+    static let d = UserDefaults.standard
+    static func bool(_ k: String, _ def: Bool) -> Bool { d.object(forKey: k) == nil ? def : d.bool(forKey: k) }
+    static var startOnAC: Bool { get { bool("auto.startOnAC", false) } set { d.set(newValue, forKey: "auto.startOnAC") } }
+    static var stopOnBattery: Bool { get { bool("auto.stopOnBattery", false) } set { d.set(newValue, forKey: "auto.stopOnBattery") } }
+    static var stopOnLock: Bool { get { bool("auto.stopOnLock", false) } set { d.set(newValue, forKey: "auto.stopOnLock") } }
+    static var hotkey: Bool { get { bool("hotkey.enabled", true) } set { d.set(newValue, forKey: "hotkey.enabled") } }
+    static var showCountdown: Bool { get { bool("ui.countdown", true) } set { d.set(newValue, forKey: "ui.countdown") } }
+    static var notifyBeforeEnd: Bool { get { bool("ui.notifyBeforeEnd", true) } set { d.set(newValue, forKey: "ui.notifyBeforeEnd") } }
+}
+
+/// Locale-correct durations with proper plurals (cs: 1 minuta / 2 minuty / 5 minut) in the app's UI language.
+enum Fmt {
+    static let locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+    private static func make(_ style: DateComponentsFormatter.UnitsStyle) -> DateComponentsFormatter {
+        let f = DateComponentsFormatter()
+        var cal = Calendar.current; cal.locale = locale
+        f.calendar = cal
+        f.allowedUnits = [.hour, .minute]
+        f.unitsStyle = style
+        return f
+    }
+    static let full = make(.full)
+    static func duration(_ seconds: Int) -> String {
+        let rounded = (seconds + 59) / 60 * 60
+        return full.string(from: TimeInterval(max(rounded, 60))) ?? "\(rounded / 60) min"
+    }
+    static func time(_ date: Date) -> String {
+        let f = DateFormatter(); f.locale = locale; f.timeStyle = .short; f.dateStyle = .none
+        return f.string(from: date)
+    }
+    /// Compact menu-bar countdown: "1:05" or "45m".
+    static func compact(_ seconds: Int) -> String {
+        let h = seconds / 3600, m = (seconds % 3600 + 59) / 60
+        return h > 0 ? String(format: "%d:%02d", h, m) : "\(m)m"
+    }
+}
+
+/// Parses "17:30" / "1730" into the next occurrence of that clock time.
+func nextOccurrence(of hhmm: String) -> Date? {
+    let digits = hhmm.filter(\.isNumber)
+    guard digits.count == 3 || digits.count == 4, let v = Int(digits) else { return nil }
+    let h = v / 100, m = v % 100
+    guard (0..<24).contains(h), (0..<60).contains(m) else { return nil }
+    let cal = Calendar.current
+    guard let today = cal.date(bySettingHour: h, minute: m, second: 0, of: Date()) else { return nil }
+    return today > Date() ? today : cal.date(byAdding: .day, value: 1, to: today)
 }
 
 func showAlert(_ title: String, _ text: String) {
@@ -437,6 +489,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lidModeOn = false
     private let powerMonitor = PowerMonitor()
     private var guardTimer: Timer?
+    private var lastOnBattery: Bool?
+    private var hotKeyRef: EventHotKeyRef?
+    private var lastStatusJSON = ""
+    static let statusFile: URL = {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Kofein", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("status.json")
+    }()
 
     /// Marker: Kofein itself turned disablesleep on (and when). Survives crashes so we can recover.
     private var lidOwnedSince: Date? {
@@ -456,6 +517,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         powerMonitor.start()
         guardTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.powerChanged() }
 
+        lastOnBattery = PowerState.battery.onBattery
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            guard let self, Prefs.stopOnLock, self.isActive else { return }
+            self.stop()
+        }
+        updateHotKey()
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .provisional]) { _, _ in }
+
         recoverStuckSleepDisabled()
 
         if UserDefaults.standard.bool(forKey: "autoStart") {
@@ -468,6 +538,91 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stop()
         // Never leave closed-lid mode enabled after the app quits.
         if lidModeOn { setLidMode(false) }
+    }
+
+    // MARK: URL scheme  (kofein://activate?minutes=30 | ?hours=2 | ?until=17:30, deactivate, toggle, lid-off)
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme?.lowercased() == "kofein" { handle(url) }
+    }
+
+    private func handle(_ url: URL) {
+        let cmd = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
+        let q = Dictionary(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .compactMap { i in i.value.map { (i.name.lowercased(), $0) } } ?? [], uniquingKeysWith: { $1 })
+        switch cmd {
+        case "activate", "start", "on":
+            start(seconds: Self.seconds(from: q))          // idempotent: replaces any running session
+        case "deactivate", "stop", "off":
+            stop()
+        case "toggle":
+            if isActive { stop() } else { start(seconds: Self.seconds(from: q)) }
+        case "lid-off":
+            if lidModeOn { setLidMode(false) }              // turning closed-lid mode ON needs the menu (confirmation)
+        default:
+            NSLog("Kofein: unknown URL command %@", url.absoluteString)
+        }
+    }
+
+    /// nil = indefinite. Accepts seconds / minutes / hours / until=HH:MM.
+    static func seconds(from q: [String: String]) -> Int? {
+        if let u = q["until"], let date = nextOccurrence(of: u) { return max(Int(date.timeIntervalSinceNow), 60) }
+        var total = 0
+        if let s = q["seconds"].flatMap(Int.init) { total += s }
+        if let m = q["minutes"].flatMap(Int.init) { total += m * 60 }
+        if let h = q["hours"].flatMap(Int.init) { total += h * 3600 }
+        return total > 0 ? total : nil
+    }
+
+    // MARK: Global hotkey ⌃⌥⌘K (Carbon RegisterEventHotKey — needs no Accessibility permission)
+
+    private static var handlerInstalled = false
+
+    private func updateHotKey() {
+        if let ref = hotKeyRef { UnregisterEventHotKey(ref); hotKeyRef = nil }
+        guard Prefs.hotkey else { return }
+        if !Self.handlerInstalled {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
+                guard let userData else { return noErr }
+                let me = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
+                DispatchQueue.main.async { me.hotKeyPressed() }
+                return noErr
+            }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
+            Self.handlerInstalled = true
+        }
+        let id = EventHotKeyID(signature: OSType(0x4B4F_4649), id: 1)   // 'KOFI'
+        let st = RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(cmdKey | optionKey | controlKey), id,
+                                     GetApplicationEventTarget(), 0, &hotKeyRef)
+        if st != noErr { NSLog("Kofein: hotkey registration failed (%d)", st) }
+    }
+
+    private func hotKeyPressed() {
+        if isActive { stop() } else { start(.indefinite) }
+        NSSound(named: isActive ? "Tink" : "Pop")?.play()
+    }
+
+    // MARK: Notifications
+
+    private func postNotification(_ title: String, _ body: String, id: String = UUID().uuidString, at date: Date? = nil) {
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        var trigger: UNNotificationTrigger?
+        if let date {
+            let dt = date.timeIntervalSinceNow
+            guard dt > 1 else { return }
+            trigger = UNTimeIntervalNotificationTrigger(timeInterval: dt, repeats: false)
+        }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: trigger))
+    }
+
+    private func scheduleEndingSoon() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["ending-soon"])
+        guard Prefs.notifyBeforeEnd, let end = endDate, end.timeIntervalSinceNow > 6 * 60 else { return }
+        postNotification(L("notify.endingSoon.title"), L("notify.endingSoon.text", Fmt.time(end)),
+                         id: "ending-soon", at: end.addingTimeInterval(-5 * 60))
     }
 
     // MARK: Power assertions (IOKit)
@@ -515,6 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ticker = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.refreshIcon()
         }
+        scheduleEndingSoon()
         refreshIcon()
     }
 
@@ -524,6 +680,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         expiryTimer?.invalidate(); expiryTimer = nil
         ticker?.invalidate(); ticker = nil
         endDate = nil
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["ending-soon"])
         refreshIcon()
     }
 
@@ -559,6 +716,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Power source / battery / thermal / Low Power Mode changed (or the 60 s safety tick).
     private func powerChanged() {
         verifyLidState()
+        let onBattery = PowerState.battery.onBattery
+        if let last = lastOnBattery, last != onBattery {
+            if !onBattery, Prefs.startOnAC, !isActive { start(.indefinite) }
+            if onBattery, Prefs.stopOnBattery, isActive { stop() }
+        }
+        lastOnBattery = onBattery
         guard lidModeOn, lidOwnedSince != nil else { return }
         if let reason = LidGuard.tripReason(since: lidOwnedSince) {
             setLidMode(false, interactive: false)
@@ -600,10 +763,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func notify(_ title: String, _ text: String) {
-        // Lightweight, permission-free: a non-blocking alert-style banner via NSUserNotification is gone,
-        // so use a floating NSAlert only when the user can see it; otherwise just log.
         NSLog("Kofein: %@ — %@", title, text)
-        if !PowerState.lidClosed { alert(title, text) }
+        postNotification(title, text)
     }
 
     @discardableResult
@@ -635,16 +796,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func remainingText() -> String? {
         guard let end = endDate else { return nil }
-        let s = max(0, Int(end.timeIntervalSinceNow))
-        let h = s / 3600, m = (s % 3600 + 59) / 60
-        return h > 0 ? L("remaining.hm", h, m) : L("remaining.m", m)
+        return L("remaining.until", Fmt.duration(max(0, Int(end.timeIntervalSinceNow))), Fmt.time(end))
     }
 
     private func shortRemaining() -> String? {
         guard let end = endDate else { return nil }
-        let s = max(0, Int(end.timeIntervalSinceNow))
-        let h = s / 3600, m = (s % 3600 + 59) / 60
-        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
+        return Fmt.compact(max(0, Int(end.timeIntervalSinceNow)))
+    }
+
+    private var statusText: String {
+        if isActive {
+            return remainingText().map { L("status.active.remaining", $0) } ?? L("status.active.indefinite")
+        }
+        return L("status.inactive")
+    }
+
+    /// Machine-readable state for the `kofein status` CLI.
+    private func writeStatus() {
+        var d: [String: Any] = ["active": isActive, "closedLid": lidModeOn, "pid": ProcessInfo.processInfo.processIdentifier]
+        if let end = endDate { d["endsAt"] = ISO8601DateFormatter().string(from: end) }
+        guard let data = try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8), json != lastStatusJSON else { return }
+        lastStatusJSON = json
+        try? data.write(to: Self.statusFile, options: .atomic)
     }
 
     private func refreshIcon() {
@@ -657,8 +831,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         img?.isTemplate = true
         button.image = img
         button.imagePosition = .imageLeading
-        button.title = (isActive ? shortRemaining().map { " " + $0 } : nil) ?? ""
+        button.title = (isActive && Prefs.showCountdown ? shortRemaining().map { " " + $0 } : nil) ?? ""
         button.toolTip = (isActive ? L("tooltip.active") : L("tooltip.inactive")) + " — \(Self.versionString)"
+        // VoiceOver: describe state, not just "Kofein".
+        var label = "Kofein, " + statusText
+        if lidModeOn { label += ", " + L("menu.lid") }
+        button.setAccessibilityLabel(label)
+        writeStatus()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -666,13 +845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshIcon()
         menu.removeAllItems()
 
-        let status: String
-        if isActive {
-            status = remainingText().map { L("status.active.remaining", $0) } ?? L("status.active.indefinite")
-        } else {
-            status = L("status.inactive")
-        }
-        menu.addItem(disabledItem(status))
+        menu.addItem(disabledItem(statusText))
         menu.addItem(.separator())
 
         if isActive {
@@ -686,6 +859,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             it.tag = i
             menu.addItem(it)
         }
+        menu.addItem(item("   " + L("menu.until"), #selector(untilAction)))
+        menu.addItem(item("   " + L("menu.custom"), #selector(customAction)))
 
         menu.addItem(.separator())
         menu.addItem(disabledItem(L("menu.mode")))
@@ -710,6 +885,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(disabledItem("   " + L("menu.lid.guards", LidGuard.batteryFloor)))
 
         menu.addItem(.separator())
+        let autoItem = NSMenuItem(title: L("menu.automation"), action: nil, keyEquivalent: "")
+        let auto = NSMenu()
+        auto.addItem(toggle(L("menu.auto.startOnAC"), Prefs.startOnAC, #selector(toggleStartOnAC)))
+        auto.addItem(toggle(L("menu.auto.stopOnBattery"), Prefs.stopOnBattery, #selector(toggleStopOnBattery)))
+        auto.addItem(toggle(L("menu.auto.stopOnLock"), Prefs.stopOnLock, #selector(toggleStopOnLock)))
+        auto.addItem(.separator())
+        auto.addItem(toggle(L("menu.auto.hotkey"), Prefs.hotkey, #selector(toggleHotkey)))
+        auto.addItem(toggle(L("menu.auto.countdown"), Prefs.showCountdown, #selector(toggleCountdown)))
+        auto.addItem(toggle(L("menu.auto.notify"), Prefs.notifyBeforeEnd, #selector(toggleNotify)))
+        auto.addItem(.separator())
+        auto.addItem(disabledItem(L("menu.auto.urlHint")))
+        autoItem.submenu = auto
+        menu.addItem(autoItem)
         menu.addItem(toggle(L("menu.autoStart"), UserDefaults.standard.bool(forKey: "autoStart"), #selector(toggleAutoStart)))
         menu.addItem(toggle(L("menu.loginItem"), SMAppService.mainApp.status == .enabled, #selector(toggleLoginItem)))
         menu.addItem(.separator())
@@ -776,6 +964,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleAutoStart() {
         let d = UserDefaults.standard
         d.set(!d.bool(forKey: "autoStart"), forKey: "autoStart")
+    }
+
+    @objc private func toggleStartOnAC() { Prefs.startOnAC.toggle() }
+    @objc private func toggleStopOnBattery() { Prefs.stopOnBattery.toggle() }
+    @objc private func toggleStopOnLock() { Prefs.stopOnLock.toggle() }
+    @objc private func toggleHotkey() { Prefs.hotkey.toggle(); updateHotKey() }
+    @objc private func toggleCountdown() { Prefs.showCountdown.toggle(); refreshIcon() }
+    @objc private func toggleNotify() { Prefs.notifyBeforeEnd.toggle(); scheduleEndingSoon() }
+
+    /// Small input dialog; returns the trimmed text or nil when cancelled.
+    private func ask(_ title: String, _ text: String, placeholder: String, initial: String = "") -> String? {
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        field.placeholderString = placeholder
+        field.stringValue = initial
+        a.accessoryView = field
+        a.addButton(withTitle: L("button.start"))
+        a.addButton(withTitle: L("lid.confirm.cancel"))
+        NSApp.activate(ignoringOtherApps: true)
+        a.window.initialFirstResponder = field
+        guard a.runModal() == .alertFirstButtonReturn else { return nil }
+        return field.stringValue.trimmingCharacters(in: .whitespaces)
+    }
+
+    @objc private func untilAction() {
+        let suggestion = UserDefaults.standard.string(forKey: "last.until") ?? "17:30"
+        guard let v = ask(L("until.title"), L("until.text"), placeholder: "17:30", initial: suggestion) else { return }
+        guard let date = nextOccurrence(of: v) else { alert(L("until.title"), L("input.invalid")); return }
+        UserDefaults.standard.set(v, forKey: "last.until")
+        start(seconds: max(Int(date.timeIntervalSinceNow), 60))
+    }
+
+    @objc private func customAction() {
+        let suggestion = UserDefaults.standard.string(forKey: "last.custom") ?? "90"
+        guard let v = ask(L("custom.title"), L("custom.text"), placeholder: "90", initial: suggestion) else { return }
+        // "90" = minutes, "1:30" = h:mm
+        var minutes: Int?
+        let parts = v.split(separator: ":")
+        if parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) { minutes = h * 60 + m }
+        else { minutes = Int(v) }
+        guard let minutes, minutes > 0, minutes <= 7 * 24 * 60 else { alert(L("custom.title"), L("input.invalid")); return }
+        UserDefaults.standard.set(v, forKey: "last.custom")
+        start(seconds: minutes * 60)
     }
 
     @objc private func setLidMax(_ sender: NSMenuItem) {

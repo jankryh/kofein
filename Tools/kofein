@@ -1,0 +1,43 @@
+#!/bin/bash
+# kofein — command-line control for Kofein.app (talks to the app via its kofein:// URL scheme).
+#   kofein on [MINUTES|1h|90m|until HH:MM]   kofein off   kofein toggle   kofein status [--json]   kofein lid-off
+# Install: ln -s /Applications/Kofein.app/Contents/Resources/kofein /usr/local/bin/kofein
+set -euo pipefail
+STATUS="$HOME/Library/Application Support/Kofein/status.json"
+send() { /usr/bin/open -g "kofein://$1"; }
+dur() {   # -> query string
+  case "${1:-}" in
+    "") echo "" ;;
+    until) echo "?until=${2:?usage: kofein on until HH:MM}" ;;
+    *h) echo "?hours=${1%h}" ;;
+    *m) echo "?minutes=${1%m}" ;;
+    *:*) echo "?until=$1" ;;
+    *[!0-9]*) echo "kofein: bad duration '$1'" >&2; exit 2 ;;
+    *) echo "?minutes=$1" ;;
+  esac
+}
+case "${1:-status}" in
+  on|start|activate) send "activate$(dur "${2:-}" "${3:-}")" ;;
+  off|stop|deactivate) send "deactivate" ;;
+  toggle) send "toggle" ;;
+  lid-off) send "lid-off" ;;
+  status)
+    pgrep -x Kofein >/dev/null || { echo "Kofein is not running"; exit 3; }
+    sleep 0.3
+    if [[ "${2:-}" == "--json" ]]; then cat "$STATUS"; echo; exit 0; fi
+    /usr/bin/python3 - "$STATUS" <<'PY' 2>/dev/null || cat "$STATUS"
+import json, sys, datetime
+d = json.load(open(sys.argv[1]))
+s = "active" if d.get("active") else "inactive"
+if d.get("active") and d.get("endsAt"):
+    end = datetime.datetime.fromisoformat(d["endsAt"].replace("Z", "+00:00")).astimezone()
+    s += " until " + end.strftime("%H:%M")
+elif d.get("active"):
+    s += " (no time limit)"
+if d.get("closedLid"): s += ", closed-lid mode ON"
+print("Kofein: " + s)
+PY
+    ;;
+  -h|--help|help) sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "kofein: unknown command '$1' (try --help)" >&2; exit 2 ;;
+esac
