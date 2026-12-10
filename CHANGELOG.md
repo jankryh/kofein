@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org/). The in-app updater shows the GitHub R
 
 ## [Unreleased]
 
+### Fixed
+- Unit tests are time-zone independent (CI runs in UTC).
+
 ## [1.6.0] - 2026-12-10
 
 ### Added

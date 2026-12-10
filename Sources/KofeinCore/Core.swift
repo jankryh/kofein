@@ -30,8 +30,8 @@ func nextOccurrence(of hhmm: String, now: Date = Date(), calendar: Calendar = .c
 }
 
 /// Duration requested via the URL scheme. nil = indefinite. Accepts seconds / minutes / hours / until=HH:MM.
-func sessionSeconds(from q: [String: String], now: Date = Date()) -> Int? {
-    if let u = q["until"], let date = nextOccurrence(of: u, now: now) { return max(Int(date.timeIntervalSince(now)), 60) }
+func sessionSeconds(from q: [String: String], now: Date = Date(), calendar: Calendar = .current) -> Int? {
+    if let u = q["until"], let date = nextOccurrence(of: u, now: now, calendar: calendar) { return max(Int(date.timeIntervalSince(now)), 60) }
     var total = 0
     if let s = q["seconds"].flatMap(Int.init), s > 0 { total += s }
     if let m = q["minutes"].flatMap(Int.init), m > 0 { total += m * 60 }

@@ -57,7 +57,7 @@ struct TimeTests {
         #expect(sessionSeconds(from: ["minutes": "-5"]) == nil)
         #expect(sessionSeconds(from: ["hours": "9999"]) == 7 * 24 * 3600)
         let now = date(10, 0)
-        #expect(sessionSeconds(from: ["until": "10:30"], now: now) == 1800)
+        #expect(sessionSeconds(from: ["until": "10:30"], now: now, calendar: cal) == 1800)
     }
 
     @Test func countdown() {
