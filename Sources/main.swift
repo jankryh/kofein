@@ -1078,7 +1078,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(toggle(L("menu.loginItem"), SMAppService.mainApp.status == .enabled, #selector(toggleLoginItem)))
         menu.addItem(.separator())
         menu.addItem(item(L("menu.checkUpdates"), #selector(checkUpdatesAction)))
-        menu.addItem(toggle(L("menu.autoUpdate"), Updater.shared.autoCheck, #selector(toggleAutoUpdate)))
         menu.addItem(item(L("menu.settings"), #selector(settingsAction), key: ","))
         menu.addItem(item(L("menu.about"), #selector(aboutAction)))
         menu.addItem(item(L("menu.quit"), #selector(quitAction), key: "q"))
@@ -1199,7 +1198,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func quitAction() { NSApp.terminate(nil) }
     @objc private func checkUpdatesAction() { Updater.shared.check(userInitiated: true) }
-    @objc private func toggleAutoUpdate() { Updater.shared.autoCheck.toggle() }
 
     // MARK: About
 

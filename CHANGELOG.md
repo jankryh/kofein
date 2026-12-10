@@ -8,6 +8,9 @@ versioning: [SemVer](https://semver.org/). The in-app updater shows the GitHub R
 ### Added
 - Language setting (Same as macOS / English / Čeština), switches live without a restart.
 
+### Changed
+- "Check for Updates Automatically" moved from the menu to Settings only (Check for Updates… stays in the menu).
+
 ### Fixed
 - Unit tests are time-zone independent (CI runs in UTC).
 
