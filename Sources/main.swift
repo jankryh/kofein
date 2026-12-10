@@ -13,10 +13,31 @@ import ServiceManagement
 
 // MARK: - Localization
 
-/// Looks up a key in Localizable.strings (en / cs). Falls back to the key itself.
+/// UI language: "system" (follow macOS), "en" or "cs". Switches live — no restart needed.
+enum AppLanguage {
+    static let supported = ["en", "cs"]
+    static var choice: String {
+        get { UserDefaults.standard.string(forKey: "ui.language") ?? "system" }
+        set { UserDefaults.standard.set(newValue, forKey: "ui.language"); cachedBundle = nil }
+    }
+    /// The effective language code.
+    static var code: String {
+        if supported.contains(choice) { return choice }
+        return Bundle.main.preferredLocalizations.first.flatMap { supported.contains($0) ? $0 : nil } ?? "en"
+    }
+    private static var cachedBundle: Bundle?
+    static var bundle: Bundle {
+        if let b = cachedBundle { return b }
+        let b = Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
+        cachedBundle = b
+        return b
+    }
+}
+
+/// Looks up a key in Localizable.strings of the chosen language (en / cs). Falls back to the key itself.
 func L(_ key: String, _ args: CVarArg...) -> String {
-    let format = NSLocalizedString(key, comment: "")
-    return args.isEmpty ? format : String(format: format, arguments: args)
+    let format = AppLanguage.bundle.localizedString(forKey: key, value: key, table: nil)
+    return args.isEmpty ? format : String(format: format, locale: Fmt.locale, arguments: args)
 }
 
 // MARK: - Model
@@ -97,9 +118,15 @@ enum Prefs {
 /// Plain AppKit settings window built from checkbox rows bound to closures.
 final class SettingsWindowController: NSWindowController {
     struct Row { let title: String; let get: () -> Bool; let set: (Bool) -> Void }
-    struct Section { let title: String; let rows: [Row] }
+    /// A pop-up choice: (value, title) options; get/set work with the value.
+    struct Choice { let title: String; let options: [(String, String)]; let get: () -> String; let set: (String) -> Void }
+    struct Section {
+        let title: String; let rows: [Row]; var choices: [Choice] = []
+        init(title: String, rows: [Row] = [], choices: [Choice] = []) { self.title = title; self.rows = rows; self.choices = choices }
+    }
 
     private var boxes: [(NSButton, Row)] = []
+    private var popups: [(NSPopUpButton, Choice)] = []
     var onChange: (() -> Void)?
 
     init(sections: [Section]) {
@@ -119,6 +146,22 @@ final class SettingsWindowController: NSWindowController {
             let header = NSTextField(labelWithString: sec.title)
             header.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
             stack.addArrangedSubview(header)
+            for ch in sec.choices {
+                let label = NSTextField(labelWithString: ch.title)
+                let pop = NSPopUpButton(frame: .zero, pullsDown: false)
+                for (value, title) in ch.options {
+                    pop.addItem(withTitle: title)
+                    pop.lastItem?.representedObject = value
+                }
+                if let i = ch.options.firstIndex(where: { $0.0 == ch.get() }) { pop.selectItem(at: i) }
+                pop.target = self
+                pop.action = #selector(chose(_:))
+                popups.append((pop, ch))
+                let row = NSStackView(views: [label, pop])
+                row.orientation = .horizontal
+                row.spacing = 8
+                stack.addArrangedSubview(row)
+            }
             for row in sec.rows {
                 let b = NSButton(checkboxWithTitle: row.title, target: self, action: #selector(toggled(_:)))
                 b.state = row.get() ? .on : .off
@@ -146,6 +189,13 @@ final class SettingsWindowController: NSWindowController {
 
     func refresh() { boxes.forEach { $0.0.state = $0.1.get() ? .on : .off } }
 
+    @objc private func chose(_ sender: NSPopUpButton) {
+        guard let ch = popups.first(where: { $0.0 === sender })?.1,
+              let value = sender.selectedItem?.representedObject as? String else { return }
+        ch.set(value)
+        onChange?()
+    }
+
     @objc private func toggled(_ sender: NSButton) {
         guard let row = boxes.first(where: { $0.0 === sender })?.1 else { return }
         row.set(sender.state == .on)
@@ -156,7 +206,7 @@ final class SettingsWindowController: NSWindowController {
 
 /// Locale-correct durations with proper plurals (cs: 1 minuta / 2 minuty / 5 minut) in the app's UI language.
 enum Fmt {
-    static let locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+    static var locale: Locale { Locale(identifier: AppLanguage.code) }
     private static func make(_ style: DateComponentsFormatter.UnitsStyle) -> DateComponentsFormatter {
         let f = DateComponentsFormatter()
         var cal = Calendar.current; cal.locale = locale
@@ -165,10 +215,9 @@ enum Fmt {
         f.unitsStyle = style
         return f
     }
-    static let full = make(.full)
     static func duration(_ seconds: Int) -> String {
         let rounded = (seconds + 59) / 60 * 60
-        return full.string(from: TimeInterval(max(rounded, 60))) ?? "\(rounded / 60) min"
+        return make(.full).string(from: TimeInterval(max(rounded, 60))) ?? "\(rounded / 60) min"
     }
     static func time(_ date: Date) -> String {
         let f = DateFormatter(); f.locale = locale; f.timeStyle = .short; f.dateStyle = .none
@@ -633,6 +682,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     R(title: L("menu.auto.notify"), get: { Prefs.notifyBeforeEnd },
                       set: { [unowned self] v in Prefs.notifyBeforeEnd = v; self.scheduleEndingSoon() }),
                 ]),
+                .init(title: L("settings.section.language"), choices: [
+                    SettingsWindowController.Choice(
+                        title: L("settings.language"),
+                        options: [("system", L("settings.language.system")), ("en", "English"), ("cs", "Čeština")],
+                        get: { AppLanguage.choice },
+                        set: { [unowned self] v in
+                            AppLanguage.choice = v
+                            self.languageChanged()
+                        }),
+                ]),
                 .init(title: L("settings.section.general"), rows: [
                     R(title: L("menu.loginItem"), get: { SMAppService.mainApp.status == .enabled },
                       set: { [unowned self] _ in self.toggleLoginItem() }),
@@ -645,6 +704,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         settingsWC?.showWindow(nil)
         settingsWC?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Re-creates everything that shows localized text: icon tooltip, VoiceOver label, the Settings
+    /// window (menu is rebuilt on every open anyway) and the pending "ending soon" notification.
+    private func languageChanged() {
+        refreshIcon()
+        scheduleEndingSoon()
+        let frame = settingsWC?.window?.frame
+        DispatchQueue.main.async { [weak self] in   // let the pop-up finish its action first
+            guard let self else { return }
+            self.settingsWC?.close()
+            self.settingsWC = nil
+            self.settingsAction()
+            if let frame { self.settingsWC?.window?.setFrameTopLeftPoint(NSPoint(x: frame.minX, y: frame.maxY)) }
+        }
     }
 
     // MARK: URL scheme  (kofein://activate?minutes=30 | ?hours=2 | ?until=17:30, deactivate, toggle, lid-off)

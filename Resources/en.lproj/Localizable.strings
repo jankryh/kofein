@@ -103,3 +103,7 @@
 "settings.section.controls" = "Controls";
 "settings.section.general" = "General";
 "settings.leftClick" = "Left click toggles, right click opens the menu";
+
+"settings.section.language" = "Language";
+"settings.language" = "App language:";
+"settings.language.system" = "Same as macOS";

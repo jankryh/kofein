@@ -103,3 +103,7 @@
 "settings.section.controls" = "Ovládání";
 "settings.section.general" = "Obecné";
 "settings.leftClick" = "Levý klik přepíná, pravý otevře menu";
+
+"settings.section.language" = "Jazyk";
+"settings.language" = "Jazyk aplikace:";
+"settings.language.system" = "Podle macOS";
