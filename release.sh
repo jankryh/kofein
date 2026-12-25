@@ -33,7 +33,15 @@ if codesign -dv --verbose=2 build/Kofein.app 2>&1 | grep -c "Authority=Developer
   if [[ "$NOTARIZE" == "1" ]]; then
     echo "Notarizing…"
     ditto -c -k --keepParent build/Kofein.app "$ZIP"
-    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+    # App Store Connect API key (~/.appstoreconnect/notary.env) when present, because MDM wipes the Keychain profile.
+    ASC_ENV="${ASC_ENV:-$HOME/.appstoreconnect/notary.env}"
+    if [[ -f "$ASC_ENV" ]]; then
+      . "$ASC_ENV"
+      NOTARY_AUTH=(--key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+    else
+      NOTARY_AUTH=(--keychain-profile "$NOTARY_PROFILE")
+    fi
+    xcrun notarytool submit "$ZIP" "${NOTARY_AUTH[@]}" --wait
     xcrun stapler staple build/Kofein.app
     spctl --assess --type execute --verbose build/Kofein.app
     rm -f "$ZIP"
