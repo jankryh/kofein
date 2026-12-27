@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org/). The in-app updater shows the GitHub R
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-27
+
+### Changed
+- New app icon: a white espresso cup with power-symbol latte art on an orange tile.
+
 ## [1.6.2] - 2026-12-10
 
 ### Added

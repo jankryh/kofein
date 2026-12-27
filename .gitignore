@@ -2,5 +2,4 @@ build/
 *.bak*
 .DS_Store
 .bob/
-Resources/icon_1024.png
 .build/
